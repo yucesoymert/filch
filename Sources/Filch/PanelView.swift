@@ -35,6 +35,7 @@ enum DarkTheme: String, CaseIterable, Identifiable {
 /// Chart colors the user picks in the details window. Each was checked with the dataviz validator in both
 /// modes (lightness band, chroma, colorblind and normal-vision separation of ring neighbours, last touching first),
 /// so a mood never costs telling two categories apart. Other is the same quiet gray everywhere.
+/// The yellows alone sit above the lightness band: inside it, yellow is mustard.
 enum ChartPalette: String, CaseIterable, Identifiable {
     case vivid, pastel, ocean, bath, earth
     static let key = "chartPalette"
@@ -45,14 +46,14 @@ enum ChartPalette: String, CaseIterable, Identifiable {
     var colors: [Color] {
         let pairs: [(UInt32, UInt32)] = switch self {
         case .vivid: [(0x0A7AFF, 0x3D8EFF), (0xFF8A00, 0xEB7000), (0x00B2A9, 0x00B2A9), (0xA855F7, 0xB77CFA),
-                      (0xFF2D6F, 0xFF4D85), (0xE6A100, 0xC98800), (0x159425, 0x1B8030)]
+                      (0xFF2D6F, 0xFF4D85), (0xF5B800, 0xFFCC33), (0x159425, 0x1B8030)]
         // Dark: same hues and lightness order, pushed up the dark band with ~1.2–1.4× chroma (muted read dull there).
         case .pastel: [(0x666DB4, 0x5255B6), (0xB96C49, 0xB95117), (0x4BCACA, 0x05B3B4), (0xC17299, 0xBF558D),
-                       (0xB19A43, 0xA68A00), (0x70ADEA, 0x3F9AED), (0x4F7D3F, 0x247A29)]
-        case .ocean: [(0x5073B5, 0x4070CE), (0xBB9643, 0xB48705), (0x1AA0B9, 0x0796AE), (0xB3A8F6, 0x9D89F5),
+                       (0xE9C04F, 0xFFD97A), (0x70ADEA, 0x3F9AED), (0x4F7D3F, 0x247A29)]
+        case .ocean: [(0x5073B5, 0x4070CE), (0xEFBB3F, 0xFFD166), (0x1AA0B9, 0x0796AE), (0xB3A8F6, 0x9D89F5),
                       (0x47BEAA, 0x06AF99), (0xBC685B, 0xC85243), (0xA1BD73, 0x78AE45)]
         case .bath: [(0x9481CB, 0x8567CC), (0xD58366, 0xD2643B), (0x41BEB1, 0x00AC9F), (0xA5612E, 0x974C00),
-                     (0xD9AC5E, 0xCD9206), (0x66924C, 0x488416), (0x057A9E, 0x30A5EA)]
+                     (0xEDBF4F, 0xFFD166), (0x66924C, 0x488416), (0x057A9E, 0x30A5EA)]
         case .earth: [(0x915B00, 0x996000), (0xE28B6C, 0xE07148), (0x86323E, 0xA22F44), (0x6E8935, 0x6A8B00),
                       (0x59CFB3, 0x08B798), (0x6095D7, 0x428AE1), (0x73599D, 0x8D56AC)]
         }
@@ -65,7 +66,7 @@ enum ChartPalette: String, CaseIterable, Identifiable {
         let pairs: [(UInt32, UInt32)] = switch self {
         case .vivid: [(0x384302, 0x8FDE34), (0x921A4F, 0xF2AEC2), (0x5D07A4, 0x8855A6), (0x9F6252, 0xAF4A47)]
         case .pastel: [(0x64223B, 0xF2AEC2), (0x335211, 0xB9D169), (0x19497A, 0x93CCF5), (0x814E40, 0xEE8F5D)]
-        case .ocean: [(0x64233B, 0xFEA9B3), (0x19497A, 0x86CDFF), (0x775803, 0xE1C33B), (0x144A17, 0x3A813B)]
+        case .ocean: [(0x64233B, 0xFEA9B3), (0x19497A, 0x86CDFF), (0x775803, 0xFF9F5A), (0x144A17, 0x3A813B)]
         case .bath: [(0x55285A, 0xF1A9DF), (0x335211, 0x8DDA8C), (0x66508C, 0xA79CF9), (0x642900, 0xF8B37B)]
         case .earth: [(0x0C4160, 0x9EC8F8), (0x59320C, 0xF1B596), (0x206B5F, 0x45E0C7), (0x613266, 0xC791E7)]
         }
