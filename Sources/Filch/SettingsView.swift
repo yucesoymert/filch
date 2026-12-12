@@ -91,12 +91,3 @@ struct SettingsView: View {
         if panel.runModal() == .OK, let url = panel.url { gmail.loadClient(from: url) }
     }
 }
-
-// ponytail: placeholder until phase 4 builds the details window from the Vivid mock.
-struct DetailsView: View {
-    var body: some View {
-        Text("The details window (donut, transactions, archive) arrives in a later build.")
-            .foregroundStyle(.secondary)
-            .frame(minWidth: 720, minHeight: 480)
-    }
-}

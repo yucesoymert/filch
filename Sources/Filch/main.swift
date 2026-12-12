@@ -112,12 +112,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func makeWindow(_ id: String) -> NSWindow {
         let root: AnyView = id == "settings"
             ? AnyView(SettingsView().environmentObject(gmail).environmentObject(sync))
-            : AnyView(DetailsView().modelContainer(store.container))
-        let window = NSWindow(contentViewController: NSHostingController(rootView: root))
+            : AnyView(DetailsView().environmentObject(sync).modelContainer(store.container))
+        let host = NSHostingController(rootView: root)
+        host.sceneBridgingOptions = [.toolbars, .title] // SwiftUI .toolbar / title reach the AppKit window
+        let window = NSWindow(contentViewController: host)
         window.title = id == "settings" ? "Filch Settings" : "Filch"
         window.styleMask.remove(id == "settings" ? .resizable : [])
         window.isReleasedWhenClosed = false
-        window.center()
+        if !window.setFrameUsingName(id) { window.center() }
+        window.setFrameAutosaveName(id) // reopens where it was left, on the same display
         return window
     }
 }
