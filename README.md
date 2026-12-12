@@ -28,6 +28,8 @@ this month, and on what?"
   total count its way there.
 - **Shows where it went.** Details (⇧⌘D) opens the whole month: a chart by category, every payment on one long
   receipt, and a filter for a single store. All your months wait in the sidebar; fold it away with ⌃⌘S.
+- **Learns your categories.** A game filed under subscriptions? Click the category and pick another, or make your own.
+  Filch moves every payment to that store, and remembers it for the next one.
 - **Reads your receipts for you.** Apple's on-device model reads each receipt mail and pulls out who got paid
   and how much. Filch only trusts a total that appears in the mail exactly as read, so it won't make numbers up.
   App Store receipts show the app you paid for, not just "Apple".
