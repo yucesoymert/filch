@@ -117,7 +117,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         host.sceneBridgingOptions = [.toolbars, .title] // SwiftUI .toolbar / title reach the AppKit window
         let window = NSWindow(contentViewController: host)
         window.title = id == "settings" ? "Filch Settings" : "Filch"
-        window.styleMask.remove(id == "settings" ? .resizable : [])
+        if id == "settings" {
+            window.styleMask.remove(.resizable)
+        } else { // the theme's own background runs up behind the title bar
+            window.styleMask.insert(.fullSizeContentView)
+            window.titlebarAppearsTransparent = true
+        }
         window.isReleasedWhenClosed = false
         if !window.setFrameUsingName(id) { window.center() }
         window.setFrameAutosaveName(id) // reopens where it was left, on the same display

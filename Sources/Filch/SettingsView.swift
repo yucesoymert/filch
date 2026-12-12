@@ -8,18 +8,21 @@ struct SettingsView: View {
     @State private var dropTargeted = false
     @AppStorage(Display.large) private var large = "TRY"
     @AppStorage(Display.small) private var small = "USD"
+    @AppStorage(DarkTheme.key) private var theme = DarkTheme.dark
     private let guide = URL(string: "https://github.com/yucesoymert/filch/blob/main/docs/gmail-setup.md")!
 
     var body: some View {
         Form {
+            Section("Appearance") {
+                Picker("Dark mode theme", selection: $theme) { ForEach(DarkTheme.allCases) { Text($0.title) } }
+            }
             Section {
-                Picker("Large amount", selection: $large) { ForEach(Display.currencies, id: \.self) { Text($0) } }
-                Picker("Small amount", selection: $small) { ForEach(Display.currencies, id: \.self) { Text($0) } }
+                currencyPicker("Main currency", $large, other: small)
+                currencyPicker("Second currency", $small, other: large)
             } header: {
                 Text("Panel Total")
             } footer: {
-                Text("Converted at the latest TCMB selling rate. Click the total in the panel to swap them.")
-                    .foregroundStyle(.secondary)
+                footer("Converted at the latest TCMB selling rate. Click the total in the panel to swap the two.")
             }
             Section {
                 if let email = gmail.email {
@@ -52,13 +55,27 @@ struct SettingsView: View {
             } header: {
                 Text("Gmail")
             } footer: {
-                Text("Read-only. Filch uses your own Google client, so your mail goes only between Google and this Mac.")
-                    .font(.caption).foregroundStyle(.secondary)
+                footer("Read-only. Filch uses your own Google client, so your mail goes only between Google and this Mac.")
             }
         }
         .formStyle(.grouped)
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// A grouped form sets footers flush right; this lines them up with the section titles and row labels.
+    private func footer(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 10)
+    }
+
+    /// Leaves out the other picker's currency: the same one twice would show one total two times.
+    private func currencyPicker(_ label: String, _ selection: Binding<String>, other: String) -> some View {
+        Picker(label, selection: selection) {
+            ForEach(Display.currencies.filter { $0 != other || $0 == selection.wrappedValue }, id: \.self) { Text($0) }
+        }
     }
 
     private var dropZone: some View {

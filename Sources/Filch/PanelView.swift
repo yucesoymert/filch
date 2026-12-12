@@ -5,15 +5,31 @@ import SwiftUI
 
 // Colors measured from design/mocks/fis-warm-paper-vivid.png.
 enum Theme {
-    static let paper = Color.dynamic(light: 0xFCF7F3, dark: 0x424249) // panel
-    static let card = Color.dynamic(light: 0xFBF4EB, dark: 0x3D3A37)  // receipt card: warm paper; dark, a lift off the panel
-    static let rail = Color.dynamic(light: 0xE6E3DE, dark: 0x1B1B1D)  // details window frame, behind the archive
-    static let panel = Color.dynamic(light: 0xF7F6F4, dark: 0x2B2B2E) // the rounded content panel the archive wraps
-    static let brand = Color.dynamic(light: 0x1C00CA, dark: 0x8C9BFF) // the icon's cobalt, lifted for dark paper
+    /// The one blue, for fills, text and marks: the logo's; on dark paper opened toward a true blue, not lavender.
+    static let brand = Color.dynamic(light: 0x1C00CA, dark: 0x4A7DFF)
+    static let onBrand = Color(hex: 0xFCF7F3) // text on it
     /// The Reader's categories, in the fixed order the chart and every palette use.
     static let categories = ["Subscriptions", "Shopping", "Food", "Transport", "Bills", "Travel", "Other"]
     static func color(of category: String, in palette: ChartPalette) -> Color {
         palette.colors[categories.firstIndex(of: category) ?? categories.count - 1]
+    }
+}
+
+/// The surfaces. Light mode has one look; dark mode has two, picked in Settings.
+enum DarkTheme: String, CaseIterable, Identifiable {
+    case dark, midnight // macOS's own window gray; violet navy
+    static let key = "darkTheme"
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+
+    var paper: Color { surface(light: 0xFCF7F3, dark: 0x1E1E1E, midnight: 0x25233A) } // panel and menus
+    var card: Color { surface(light: 0xFBF4EB, dark: 0x2A2A2A, midnight: 0x2D2A47) }  // receipt card, a lift off the details panel
+    var rail: Color { surface(light: 0xE6E3DE, dark: 0x141414, midnight: 0x171528) }  // details window frame, behind the archive
+    var panel: Color { surface(light: 0xF7F6F4, dark: 0x1E1E1E, midnight: 0x201E33) } // the rounded content panel the archive wraps
+    var button: Color { surface(light: 0xEDE4DA, dark: 0x363636, midnight: 0x3C3860) } // the panel's buttons
+
+    private func surface(light: UInt32, dark: UInt32, midnight: UInt32) -> Color {
+        .dynamic(light: light, dark: self == .dark ? dark : midnight)
     }
 }
 
@@ -128,6 +144,7 @@ struct PanelView: View {
     @State private var rateFailed = false
     @AppStorage(Display.large) private var large = "TRY"
     @AppStorage(Display.small) private var small = "USD"
+    @AppStorage(DarkTheme.key) private var theme = DarkTheme.dark
 
     var body: some View {
         MonthEntries(month) { entries in
@@ -138,8 +155,8 @@ struct PanelView: View {
         .padding(.top, 16 + ReceiptShape.pointer)
         .padding(.bottom, 18 + ReceiptShape.tooth)
         .frame(width: 340)
-        .background(ReceiptShape(pointerX: pointerX).fill(Theme.paper))
-        .overlay(ReceiptShape(pointerX: pointerX).stroke(.black.opacity(0.08), lineWidth: 0.5))
+        .background(ReceiptShape(pointerX: pointerX).fill(theme.paper))
+        .overlay(ReceiptShape(pointerX: pointerX).stroke(.primary.opacity(0.1), lineWidth: 0.5))
         .onReceive(NotificationCenter.default.publisher(for: .panelPointer)) { // posted on every open
             pointerX = $0.object as? CGFloat
             Task { await refreshRate() }
@@ -229,7 +246,7 @@ private struct Receipt: View {
             } else {
                 // Grid: the date column takes the widest date, so merchants start on one line.
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 8) {
-                    ForEach(entries.prefix(5)) { row($0).transition(.opacity) }
+                    ForEach(entries.prefix(5)) { row($0) }
                 }
                 if total.pending > 0 {
                     Label("\(total.pending) waiting for an exchange rate", systemImage: "clock")
@@ -250,6 +267,9 @@ private struct Receipt: View {
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
                 Spacer()
+                Button(action: openSettings) { Label("Settings", systemImage: "gearshape") }
+                    .keyboardShortcut(",", modifiers: .command)
+                    .help("Settings (⌘,)")
                 Button {
                     refreshing = true
                     Task {
@@ -266,11 +286,10 @@ private struct Receipt: View {
                     .disabled(scanning)
                 shareMenu
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(PaperButton())
+            .menuStyle(.button) // Share is a menu: same look as its neighbours
             .labelStyle(.iconOnly)
         }
-        .animation(reduceMotion ? nil : .smooth, value: total.net) // totals roll as receipts land
-        .animation(reduceMotion ? nil : .smooth, value: entries.count)
         .overlay(alignment: .topTrailing) {
             ZStack(alignment: .topTrailing) {
                 if choosingMonth {
@@ -279,9 +298,12 @@ private struct Receipt: View {
                         .accessibilityHidden(true)
                     MonthMenu(month: $month, close: { showMonths(false) })
                         .padding(.top, 24) // under the chevron; the menu swells out of it
+                        .padding(.bottom, -8) // past the buttons: ending level with them, its round corner let one peek out
                         .transition(PaperMenu.transition(from: .topTrailing, reduceMotion: reduceMotion))
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .geometryGroup() // a closing menu stays put while the panel resizes to the picked month
         }
         .onReceive(NotificationCenter.default.publisher(for: .panelPointer)) { _ in choosingMonth = false } // reopen: closed
         .task(id: "\(month)|\(entries.count)|\(total.net)|\(total.pending)") {
@@ -336,12 +358,11 @@ private struct Receipt: View {
     /// The month's TRY total in `code`, at the latest TCMB rate (cross rates go through TRY).
     @ViewBuilder private func amount(in code: String) -> some View {
         if code == "TRY" {
-            Text(total.net, format: .currency(code: "TRY")).monospacedDigit()
-                .contentTransition(.numericText(value: NSDecimalNumber(decimal: total.net).doubleValue))
+            CountUp(value: total.net, code: code)
         } else if let r = rates[code], r.rate > 0 {
             let value = Money.round(total.net / r.rate, scale: 2)
-            Text(value, format: .currency(code: code)).monospacedDigit()
-                .contentTransition(.numericText(value: NSDecimalNumber(decimal: value).doubleValue))
+            CountUp(value: value, code: code)
+                .id(code) // another currency is another number: no counting from one to the other
                 .help("TCMB selling rate \(r.rate.formatted()) of \(r.effectiveDay.date.formatted(date: .abbreviated, time: .omitted))")
         } else {
             Text(rateFailed ? "\(code) rate unavailable" : " ").font(.body)
@@ -350,19 +371,69 @@ private struct Receipt: View {
 
     @ViewBuilder private var gmailLine: some View {
         if scanning {
-            Text("Scanning Gmail…") // the mark rides in an overlay: the line keeps the text's height, nothing shifts
+            Text("Scanning Gmail…").modifier(Shimmer()) // the mark rides in an overlay: the line keeps the text's height, nothing shifts
                 .padding(.leading, 20)
                 .overlay(alignment: .leading) { FloatingMark() }
-                .font(.caption).foregroundStyle(Theme.brand.opacity(0.7))
+                .font(.caption).foregroundStyle(Theme.brand)
         } else if let problem = sync.problem {
             Text(problem).font(.caption).foregroundStyle(.red).lineLimit(2)
         } else if gmail.email != nil {
             Text(sync.lastScan.map { "Gmail scanned \($0.formatted(date: .omitted, time: .shortened))" } ?? "Gmail connected")
-                .font(.caption).foregroundStyle(Theme.brand.opacity(0.7)) // status line, not a merchant: brand tint
+                .font(.caption).foregroundStyle(Theme.brand) // status line, not a merchant: brand tint
         } else {
             Button("Connect Gmail in Settings…", action: openSettings)
                 .buttonStyle(.link).font(.caption)
         }
+    }
+}
+
+/// The panel's buttons, in the theme's own color. Lights up under the pointer, a bit more while pressed.
+private struct PaperButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
+
+    private struct Face: View {
+        let configuration: Configuration
+        @AppStorage(DarkTheme.key) private var theme = DarkTheme.dark
+        @Environment(\.isEnabled) private var enabled
+        @State private var hovered = false
+
+        var body: some View {
+            configuration.label
+                .opacity(enabled ? 1 : 0.4)
+                .padding(.horizontal, 8)
+                .frame(minWidth: 30, minHeight: 22)
+                .background {
+                    let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    shape.fill(theme.button)
+                        .overlay(shape.fill(.primary.opacity(configuration.isPressed ? 0.14 : hovered && enabled ? 0.07 : 0)))
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .onHover { hovered = $0 }
+        }
+    }
+}
+
+/// An amount that counts from its old value to the new one, fast then easing out. Only the digits animate:
+/// the geometry group keeps the panel's resize (rows coming and going) out of it.
+private struct CountUp: View {
+    let value: Decimal
+    let code: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Digits(value: NSDecimalNumber(decimal: value).doubleValue, code: code)
+            .animation(reduceMotion ? nil : .timingCurve(0.33, 1, 0.68, 1, duration: 1), value: value)
+            .geometryGroup()
+    }
+
+    private struct Digits: View, Animatable {
+        var value: Double
+        let code: String
+        var animatableData: Double {
+            get { value }
+            set { value = newValue }
+        }
+        var body: some View { Text(value, format: .currency(code: code)).monospacedDigit() }
     }
 }
 
@@ -390,6 +461,7 @@ struct PaperMenu: View {
     let width: CGFloat
     let pick: (Int) -> Void
     let close: () -> Void
+    @AppStorage(DarkTheme.key) private var theme = DarkTheme.dark
     @State private var lit: Int?
     @State private var shown = false
     @FocusState private var focused: Bool
@@ -419,8 +491,8 @@ struct PaperMenu: View {
                 ScrollView { list }.scrollIndicators(.never)
             }
             .frame(width: width)
-            .background(Theme.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.black.opacity(0.08), lineWidth: 0.5))
+            .background(theme.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.primary.opacity(0.1), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.16), radius: 18, y: 8)
             .focusable()
             .focusEffectDisabled()
@@ -448,7 +520,7 @@ struct PaperMenu: View {
             }
             .padding(.horizontal, 8)
             .frame(height: 24)
-            .foregroundStyle(lit == i ? Theme.paper : .primary)
+            .foregroundStyle(lit == i ? Theme.onBrand : .primary)
             .background {
                 if lit == i {
                     RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.brand)
@@ -520,6 +592,26 @@ private struct FirstScan: View {
         .padding(.vertical, 10)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Reading \(month.date.formatted(.dateTime.month(.wide))) receipts")
+    }
+}
+
+/// Text being worked on: dimmed, with a full-strength band gliding across it. Plain with Reduce Motion.
+private struct Shimmer: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if reduceMotion {
+            content
+        } else {
+            TimelineView(.animation) { context in
+                let t = context.date.timeIntervalSinceReferenceDate / 1.6 // seconds per sweep
+                let x = -0.5 + 2 * t.truncatingRemainder(dividingBy: 1)   // band center: off one end to off the other
+                content.mask {
+                    LinearGradient(colors: [.black.opacity(0.55), .black, .black.opacity(0.55)],
+                                   startPoint: UnitPoint(x: x - 0.5, y: 0.5), endPoint: UnitPoint(x: x + 0.5, y: 0.5))
+                }
+            }
+        }
     }
 }
 
