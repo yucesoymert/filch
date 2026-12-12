@@ -492,7 +492,7 @@ private struct MonthDetail: View {
         .onHover { over in
             if over { hoveredRow = e.id } else if hoveredRow == e.id { hoveredRow = nil } // the next row may report first
         }
-        .opacity(hovered == nil || hovered == category ? 1 : 0.35)
+        .opacity((hovered == nil || hovered == category) && sharesHoveredStore(e) ? 1 : 0.35)
         .help(e.rate.map { "\(e.originalAmount.formatted(.currency(code: e.currency))) at TCMB \($0) of \(e.rateDay ?? "")"
             + (e.rateProvisional ? " (nearest available; updates when that day's rate is fetched)" : "") } ?? (e.tryKurus == nil ? "Waiting for an exchange rate" : "")) // TRY needs no rate
         .accessibilityElement(children: .combine)
@@ -500,6 +500,12 @@ private struct MonthDetail: View {
             ForEach(rules.categories, id: \.self) { c in Button("Move \(e.merchant) to \(c)") { rules[e.merchant] = c } }
             Button("New category for \(e.merchant)") { naming = e.merchant }
         }
+    }
+
+    /// With the pointer on a payment, the others to its store stay lit and the rest dim.
+    private func sharesHoveredStore(_ e: LedgerEntry) -> Bool {
+        guard let over = entries.first(where: { $0.id == hoveredRow }) else { return true }
+        return !Set(DetailsView.stores(of: over)).isDisjoint(with: DetailsView.stores(of: e))
     }
 
     /// The category, and a menu to change it for every payment to this store, past and future.
