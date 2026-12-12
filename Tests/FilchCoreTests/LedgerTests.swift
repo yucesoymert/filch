@@ -113,3 +113,26 @@ private let november = LocalDay(year: 2026, month: 11, day: 1)
     b = try #require(try store.entries(in: november).first { $0.sourceKey == "a@x|b" })
     #expect(b.rateDay == "2026-11-26" && !b.rateProvisional)
 }
+
+@MainActor @Test func aShopsOwnMailDoesntCountAPaymentTwice() throws {
+    let (store, importer) = try makeImporter()
+    func add(_ id: String, _ merchant: String, _ amount: String, day: Int, order: String? = nil, undated: Bool = true,
+             refund: Bool = false) {
+        store.context.insert(LedgerEntry(sourceKey: id, merchant: merchant, category: nil,
+                                         day: LocalDay(year: 2026, month: 11, day: day), dayFromMessage: undated,
+                                         amount: Decimal(string: amount)!, currency: "TRY", orderID: order, isRefund: refund))
+        store.context.insert(MailSource(key: id, outcome: "imported"))
+    }
+    add("paid", "Acme", "1250.5", day: 3, order: "P1793696400000123456789", undated: false)
+    add("order", "ACME STORE", "1250.50", day: 3, order: "#1001")        // the shop's order mail
+    add("invoice", "Acme Trading Ltd", "1250.5", day: 11)                 // its invoice, 8 days later
+    add("again", "Acme", "1250.5", day: 12, order: "P1794474000000123456789", undated: false) // paid a second time
+    add("other", "Elsewhere", "1250.51", day: 4)                          // a kuruş off
+    add("dated", "Game", "1250.5", day: 5, order: "MXL000TEST", undated: false) // a receipt with its own date
+    add("back", "Acme", "1250.5", day: 6, refund: true)                   // money back
+    add("late", "Elsewhere", "1250.5", day: 27)                           // over two weeks after both
+    #expect(try importer.dropDuplicates() == 2)
+    #expect(try Set(store.entries(in: november).map(\.sourceKey)) == ["paid", "again", "other", "dated", "back", "late"])
+    #expect(try store.isProcessed("invoice")) // not imported again on the next scan
+    #expect(try importer.dropDuplicates() == 0)
+}

@@ -63,6 +63,7 @@ final class Sync: ObservableObject {
         } catch {
             problem = error.localizedDescription // everything imported before the error is already saved
         }
+        _ = try? importer.dropDuplicates() // any month: an invoice can come weeks after its payment
         _ = try? await importer.resolveRates() // any month: rates that couldn't be fetched before
     }
 }

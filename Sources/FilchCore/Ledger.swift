@@ -52,7 +52,7 @@ public enum SchemaV1: VersionedSchema {
     /// Every mail looked at, receipt or not, so rescans skip it without fetching the body again.
     @Model public final class MailSource {
         @Attribute(.unique) public var key: String
-        public var outcome: String           // "imported" | "unparsed"
+        public var outcome: String           // "imported" | "unparsed" | "duplicate" (of another mail's payment)
         public var parserVersion: Int
         public var processedAt: Date
 
@@ -203,6 +203,33 @@ public final class Importer {
         for entry in open { await applyRate(to: entry, day: entry.localDay, amount: entry.originalAmount) }
         try store.context.save()
         return open.filter { $0.tryKurus != nil && !$0.rateProvisional }.count
+    }
+
+    /// One payment can send two kinds of mail: the payment provider's receipt ("P" and a timestamp for a number) and
+    /// the shop's own order mail or invoice, often under its company name and days later. Keeps the provider's, which
+    /// has the day the money left, and drops the shop's; its mail is marked "duplicate", so it isn't imported again.
+    /// Narrow on purpose, a real payment must never go: same amount to the kuruş, the shop's mail states no date of
+    /// its own and came within two weeks. ponytail: a dated invoice, or two mails without a provider's receipt, still
+    /// count twice; those need the review queue (phase 3). Returns how many were dropped.
+    @discardableResult public func dropDuplicates() throws -> Int {
+        let paid = try store.context.fetch(FetchDescriptor<LedgerEntry>(predicate: #Predicate { !$0.isRefund }))
+        let isProviders = { (e: LedgerEntry) in e.orderID?.range(of: #"^P\d{13}"#, options: .regularExpression) != nil }
+        let receipts = paid.filter(isProviders)
+        let copies = paid.filter { mail in
+            mail.dayFromMessage && !isProviders(mail) && receipts.contains {
+                $0.currency == mail.currency && $0.originalAmount == mail.originalAmount
+                    && mail.day >= $0.localDay.adding(days: -1).description // order mails can beat midnight
+                    && mail.day <= $0.localDay.adding(days: 14).description
+            }
+        }
+        for copy in copies {
+            let key = copy.sourceKey
+            try store.context.fetch(FetchDescriptor<MailSource>(predicate: #Predicate { $0.key == key }))
+                .forEach { $0.outcome = "duplicate" }
+            store.context.delete(copy)
+        }
+        try store.context.save()
+        return copies.count
     }
 
     /// TRY needs no rate. Foreign currency gets the TCMB rate of the payment day; on a network error the
