@@ -1,0 +1,356 @@
+import AppKit
+import FilchCore
+import SwiftData
+import SwiftUI
+
+// Colors measured from design/mocks/fis-warm-paper-vivid.png.
+enum Theme {
+    static let paper = Color.dynamic(light: 0xFCF7F3, dark: 0x424249) // panel
+    static let card = Color.dynamic(light: 0xFBF4EB, dark: 0x64605F)  // receipt card in the details window
+    static let brand = Color.dynamic(light: 0x1C00CA, dark: 0x8C9BFF) // the icon's cobalt, lifted for dark paper
+    static let vivid: [Color] = [0x4A80E6, 0xF98568, 0xECB040, 0x2DB5B2].map { Color(hex: $0) }
+}
+
+extension Color {
+    init(hex: UInt32) {
+        self.init(.sRGB, red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255,
+                  blue: Double(hex & 0xFF) / 255)
+    }
+
+    static func dynamic(light: UInt32, dark: UInt32) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            NSColor(Color(hex: appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light))
+        })
+    }
+}
+
+extension LocalDay {
+    var date: Date {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = LocalDay.istanbul
+        return cal.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
+    }
+}
+
+/// Receipt outline: pointer at the top (under the menu bar icon), rounded top corners, zigzag tear at the bottom.
+struct ReceiptShape: Shape {
+    var pointerX: CGFloat?
+    static let pointer: CGFloat = 8, tooth: CGFloat = 5
+
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let top = r.minY + Self.pointer, bottom = r.maxY - Self.tooth, radius: CGFloat = 12
+        p.move(to: CGPoint(x: r.minX, y: bottom))
+        p.addArc(tangent1End: CGPoint(x: r.minX, y: top), tangent2End: CGPoint(x: r.maxX, y: top), radius: radius)
+        if let x = pointerX {
+            let x = min(max(x, r.minX + radius + 10), r.maxX - radius - 10)
+            p.addLine(to: CGPoint(x: x - 9, y: top))
+            p.addLine(to: CGPoint(x: x, y: r.minY))
+            p.addLine(to: CGPoint(x: x + 9, y: top))
+        }
+        p.addArc(tangent1End: CGPoint(x: r.maxX, y: top), tangent2End: CGPoint(x: r.maxX, y: bottom), radius: radius)
+        p.addLine(to: CGPoint(x: r.maxX, y: bottom))
+        // Teeth across the bottom, evenly spread so both ends land on a full tooth.
+        let count = max(Int(r.width / 12), 1), w = r.width / CGFloat(count)
+        for i in stride(from: count, to: 0, by: -1) {
+            let x = r.minX + CGFloat(i) * w
+            p.addLine(to: CGPoint(x: x - w / 2, y: r.maxY))
+            p.addLine(to: CGPoint(x: x - w, y: bottom))
+        }
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Runs a SwiftData query for one month's entries (newest first) and hands them to `content`.
+struct MonthEntries<Content: View>: View {
+    @Query private var entries: [LedgerEntry]
+    private let content: ([LedgerEntry]) -> Content
+
+    init(_ month: LocalDay, @ViewBuilder content: @escaping ([LedgerEntry]) -> Content) {
+        _entries = Query(LedgerStore.monthDescriptor(month))
+        self.content = content
+    }
+
+    var body: some View { content(entries) }
+}
+
+/// The panel's two amounts. Changed in Settings; clicking the large one swaps them.
+enum Display {
+    static let large = "display.large", small = "display.small"
+    // ponytail: fixed list; TCMB quotes ~20 currencies, read them from the bulletin if someone needs another
+    static let currencies = ["TRY", "USD", "EUR", "GBP", "CHF", "JPY"]
+}
+
+struct PanelView: View {
+    let openDetails: () -> Void
+    let openSettings: () -> Void
+    @EnvironmentObject private var gmail: GmailConnection
+    @EnvironmentObject private var sync: Sync
+    @State private var month = LocalDay(Date())
+    @State private var pointerX: CGFloat?
+    @State private var rates: [String: TCMB.Resolved] = [:]
+    @State private var ratesAt: [String: Date] = [:]
+    @State private var rateFailed = false
+    @AppStorage(Display.large) private var large = "TRY"
+    @AppStorage(Display.small) private var small = "USD"
+
+    var body: some View {
+        MonthEntries(month) { entries in
+            Receipt(month: $month, entries: entries, large: $large, small: $small, rates: rates, rateFailed: rateFailed,
+                    openDetails: openDetails, openSettings: openSettings, refresh: refresh)
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 16 + ReceiptShape.pointer)
+        .padding(.bottom, 18 + ReceiptShape.tooth)
+        .frame(width: 340)
+        .background(ReceiptShape(pointerX: pointerX).fill(Theme.paper))
+        .overlay(ReceiptShape(pointerX: pointerX).stroke(.black.opacity(0.08), lineWidth: 0.5))
+        .onReceive(NotificationCenter.default.publisher(for: .panelPointer)) { // posted on every open
+            pointerX = $0.object as? CGFloat
+            Task { await refreshRate() }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+            NotificationCenter.default.post(name: .panelResized, object: nil) // rows came or went: refit
+        }
+        .task(id: Set([large, small])) { await refreshRate() } // a swap keeps the set: no download
+        .task(id: month) { await sync.importMonth(month) }      // picking a month imports it
+    }
+
+    private func refresh() async {
+        await refreshRate(force: true)
+        await sync.importMonth(month)
+    }
+
+    /// Latest published TCMB selling rate for each shown currency (today's after 15:30, else the last bulletin).
+    /// A rate is kept for 4 hours; Refresh fetches anyway.
+    private func refreshRate(force: Bool = false) async {
+        let stale = Set([large, small]).subtracting(["TRY"]).filter { code in
+            force || ratesAt[code].map { Date().timeIntervalSince($0) > 4 * 3600 } ?? true
+        }
+        guard !stale.isEmpty else { return }
+        let book = RateBook() // one download for both currencies
+        var found: [String: TCMB.Resolved] = [:], failed = false
+        for code in stale {
+            if let r = try? await book.resolve(code, on: LocalDay(Date())) { found[code] = r } else { failed = true }
+        }
+        guard !Task.isCancelled else { return } // superseded by a newer request: keep what's shown
+        rates.merge(found) { $1 }
+        for code in found.keys { ratesAt[code] = Date() }
+        rateFailed = failed
+    }
+}
+
+private struct Receipt: View {
+    @Binding var month: LocalDay
+    let entries: [LedgerEntry]
+    @Binding var large: String
+    @Binding var small: String
+    let rates: [String: TCMB.Resolved]
+    let rateFailed: Bool
+    let openDetails: () -> Void
+    let openSettings: () -> Void
+    let refresh: () async -> Void
+    @EnvironmentObject private var gmail: GmailConnection
+    @EnvironmentObject private var sync: Sync
+    @State private var files: (png: URL?, pdf: URL?) = (nil, nil)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// A month's first scan, before any of its receipts has landed. Rows take over as soon as one does.
+    private var showsFirstScan: Bool {
+        sync.current == month.monthStart && entries.isEmpty && !sync.scanned.contains(month.monthStart.description)
+    }
+
+    private var total: MonthTotal { MonthTotal(entries) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(month.date, format: .dateTime.month(.wide).year())
+                    .font(.system(size: 15, weight: .medium))
+                Spacer()
+                monthMenu
+            }
+            Button { (large, small) = (small, large) } label: {
+                amount(in: large).font(.system(size: 32, weight: .bold)).foregroundStyle(.primary)
+            }
+            .buttonStyle(.plain)
+            .help("Click to show \(small) here")
+            .accessibilityHint("Switches the large and small currency")
+            .padding(.top, 6)
+            amount(in: small).foregroundStyle(.secondary).padding(.top, 2)
+
+            Divider().padding(.vertical, 12)
+
+            if showsFirstScan {
+                FirstScan(month: month)
+            } else if entries.isEmpty {
+                Text(gmail.email == nil ? "No payments yet." : "No payments this month.")
+                    .foregroundStyle(.secondary).padding(.vertical, 6)
+            } else {
+                // Grid: the date column takes the widest date, so merchants start on one line.
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 8) {
+                    ForEach(entries.prefix(5)) { row($0).transition(.opacity) }
+                }
+                if total.pending > 0 {
+                    Label("\(total.pending) waiting for an exchange rate", systemImage: "clock")
+                        .font(.caption).foregroundStyle(.secondary).padding(.top, 8)
+                }
+            }
+
+            if !showsFirstScan { gmailLine.padding(.top, 12) } // FirstScan already says it's scanning
+
+            Divider().padding(.vertical, 12)
+
+            HStack(spacing: 8) {
+                Button(action: openDetails) {
+                    HStack(spacing: 6) {
+                        Text("Details")
+                        Text("⇧⌘D").foregroundStyle(.secondary)
+                    }
+                }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+                Spacer()
+                Button { Task { await refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                    .keyboardShortcut("r", modifiers: .command)
+                    .help("Refresh (⌘R)")
+                    .disabled(sync.running)
+                shareMenu
+            }
+            .buttonStyle(.bordered)
+            .labelStyle(.iconOnly)
+        }
+        .animation(reduceMotion ? nil : .smooth, value: total.net) // totals roll as receipts land
+        .animation(reduceMotion ? nil : .smooth, value: entries.count)
+        .task(id: "\(month)|\(entries.count)|\(total.net)|\(total.pending)") {
+            files = Export.files(month: month, entries: entries)
+        }
+    }
+
+    private func row(_ e: LedgerEntry) -> some View {
+        GridRow {
+            Text(e.localDay.date, format: .dateTime.day().month(.abbreviated)).monospacedDigit()
+            Text(e.merchant).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if let value = e.signedTRY {
+                    Text(value, format: .currency(code: "TRY"))
+                } else {
+                    Text(e.originalAmount, format: .currency(code: e.currency)).foregroundStyle(.secondary)
+                }
+            }
+            .monospacedDigit()
+            .gridColumnAlignment(.trailing)
+            .help(e.rate.map { "\(e.originalAmount.formatted(.currency(code: e.currency))) at TCMB \($0) of \(e.rateDay ?? "")"
+                + (e.rateProvisional ? " (nearest available; updates when that day's rate is fetched)" : "") } ?? "")
+        }
+    }
+
+    private var monthMenu: some View {
+        Menu {
+            ForEach(0..<12, id: \.self) { back in
+                let m = LocalDay(Calendar.current.date(byAdding: .month, value: -back, to: Date())!)
+                Button { month = m } label: { Text(m.date, format: .dateTime.month(.wide).year()) }
+            }
+        } label: {
+            Image(systemName: "chevron.up.chevron.down")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("Choose month")
+    }
+
+    private var shareMenu: some View {
+        Menu {
+            if let png = files.png { ShareLink("Share Image", item: png) }
+            if let pdf = files.pdf { ShareLink("Share PDF Report", item: pdf) }
+        } label: {
+            Label("Share", systemImage: "square.and.arrow.up")
+        }
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Share this month")
+    }
+
+    /// The month's TRY total in `code`, at the latest TCMB rate (cross rates go through TRY).
+    @ViewBuilder private func amount(in code: String) -> some View {
+        if code == "TRY" {
+            Text(total.net, format: .currency(code: "TRY")).monospacedDigit()
+                .contentTransition(.numericText(value: NSDecimalNumber(decimal: total.net).doubleValue))
+        } else if let r = rates[code], r.rate > 0 {
+            let value = Money.round(total.net / r.rate, scale: 2)
+            Text(value, format: .currency(code: code)).monospacedDigit()
+                .contentTransition(.numericText(value: NSDecimalNumber(decimal: value).doubleValue))
+                .help("TCMB selling rate \(r.rate.formatted()) of \(r.effectiveDay.date.formatted(date: .abbreviated, time: .omitted))")
+        } else {
+            Text(rateFailed ? "\(code) rate unavailable" : " ").font(.body)
+        }
+    }
+
+    @ViewBuilder private var gmailLine: some View {
+        if sync.running {
+            HStack(spacing: 6) {
+                FloatingMark()
+                Text("Scanning Gmail…")
+            }
+            .font(.caption).foregroundStyle(.secondary)
+        } else if let problem = sync.problem {
+            Text(problem).font(.caption).foregroundStyle(.red).lineLimit(2)
+        } else if gmail.email != nil {
+            Text(sync.lastScan.map { "Gmail scanned \($0.formatted(date: .omitted, time: .shortened))" } ?? "Gmail connected")
+                .font(.caption).foregroundStyle(.secondary)
+        } else {
+            Button("Connect Gmail in Settings…", action: openSettings)
+                .buttonStyle(.link).font(.caption)
+        }
+    }
+}
+
+/// A month's first Gmail scan: the receipt-mask silhouette bobs while receipts are read. Still with Reduce Motion.
+private struct FirstScan: View {
+    let month: LocalDay
+    private static let words = ["Filching…", "Reading…", "Tallying…", "Sorting…", "Counting…"]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(nsImage: MenuBarIcon.image) // vector: redrawn at this size, not scaled up
+                .renderingMode(.template).resizable().frame(width: 48, height: 48)
+                .foregroundStyle(Theme.brand)
+                .phaseAnimator(reduceMotion ? [false] : [false, true]) { icon, up in
+                    icon.offset(y: up ? -5 : 0).rotationEffect(.degrees(up ? -4 : 3))
+                } animation: { _ in .easeInOut(duration: 0.55) }
+                .accessibilityHidden(true)
+            // One word at a time, like a status line; holds still on the first word with Reduce Motion.
+            TimelineView(.periodic(from: .now, by: 1.8)) { context in
+                let word = reduceMotion ? Self.words[0]
+                    : Self.words[Int(context.date.timeIntervalSinceReferenceDate / 1.8) % Self.words.count]
+                Text(word).font(.callout).foregroundStyle(.secondary)
+                    .id(word).transition(.opacity)
+                    .animation(.easeInOut(duration: 0.3), value: word)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Reading \(month.date.formatted(.dateTime.month(.wide))) receipts")
+    }
+}
+
+/// The receipt-mask silhouette drifting like a ghost while Gmail is scanned: a slow sway from its top, with
+/// a gentle bob. Continuous (no stops between steps). Still with Reduce Motion.
+private struct FloatingMark: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion)) { context in
+            let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
+            Image(nsImage: MenuBarIcon.image)
+                .renderingMode(.template).resizable().frame(width: 14, height: 14)
+                .foregroundStyle(Theme.brand)
+                .rotationEffect(.degrees(7 * sin(t * 2.2)), anchor: .top) // 2.9 s per sway
+                .offset(x: 1.5 * sin(t * 2.2), y: -1.5 * (1 - cos(t * 4.4)) / 2) // bobs twice per sway
+        }
+        .accessibilityHidden(true)
+    }
+}

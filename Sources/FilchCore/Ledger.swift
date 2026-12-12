@@ -1,0 +1,217 @@
+import Foundation
+import SwiftData
+
+// The local ledger. Versioned from V1 so later schema changes migrate instead of wiping data.
+
+public enum SchemaV1: VersionedSchema {
+    public static var versionIdentifier = Schema.Version(1, 0, 0)
+    public static var models: [any PersistentModel.Type] { [LedgerEntry.self, MailSource.self] }
+
+    @Model public final class LedgerEntry {
+        /// "<account>|<gmail message id>" for imports, "manual|<uuid>" for hand entries: the dedup key.
+        @Attribute(.unique) public var sourceKey: String
+        public var merchant: String
+        public var category: String?
+        public var day: String               // LocalDay key "2026-11-27", sortable and range-queryable
+        public var dayFromMessage: Bool      // low confidence: no date in the document, used the mail's date
+        public var amount: String            // exact Decimal in the original currency, always positive
+        public var currency: String          // ISO 4217
+        public var tryKurus: Int64?          // TRY value in kuruş; nil = rate pending
+        public var rate: String?             // TRY per 1 unit used, for audit
+        public var rateDay: String?          // TCMB bulletin day the rate came from
+        public var rateProvisional: Bool     // today's bulletin wasn't out yet; re-resolve later
+        public var orderID: String?
+        public var isRefund: Bool
+        public var createdAt: Date
+
+        public init(sourceKey: String, merchant: String, category: String?, day: LocalDay, dayFromMessage: Bool,
+                    amount: Decimal, currency: String, orderID: String?, isRefund: Bool) {
+            self.sourceKey = sourceKey
+            self.merchant = merchant
+            self.category = category
+            self.day = day.description
+            self.dayFromMessage = dayFromMessage
+            self.amount = amount.description
+            self.currency = currency
+            self.orderID = orderID
+            self.isRefund = isRefund
+            self.rateProvisional = false
+            self.createdAt = Date()
+        }
+
+        public var localDay: LocalDay { LocalDay(key: day)! }
+
+        public var originalAmount: Decimal { Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX")) ?? 0 }
+
+        /// Signed TRY value (refunds negative); nil while the rate is pending.
+        public var signedTRY: Decimal? {
+            tryKurus.map { Decimal($0) / 100 * (isRefund ? -1 : 1) }
+        }
+    }
+
+    /// Every mail looked at, receipt or not, so rescans skip it without fetching the body again.
+    @Model public final class MailSource {
+        @Attribute(.unique) public var key: String
+        public var outcome: String           // "imported" | "unparsed"
+        public var parserVersion: Int
+        public var processedAt: Date
+
+        public init(key: String, outcome: String) {
+            self.key = key
+            self.outcome = outcome
+            self.parserVersion = Receipts.parserVersion
+            self.processedAt = Date()
+        }
+    }
+}
+
+public typealias LedgerEntry = SchemaV1.LedgerEntry
+public typealias MailSource = SchemaV1.MailSource
+
+public enum LedgerMigrations: SchemaMigrationPlan {
+    public static var schemas: [any VersionedSchema.Type] { [SchemaV1.self] }
+    public static var stages: [MigrationStage] { [] }
+}
+
+@MainActor
+public final class LedgerStore {
+    public let container: ModelContainer
+    public var context: ModelContext { container.mainContext }
+
+    /// On disk at ~/Library/Application Support/Filch/Ledger.store, or in memory for tests.
+    public init(inMemory: Bool = false) throws {
+        let config: ModelConfiguration
+        if inMemory {
+            config = ModelConfiguration(isStoredInMemoryOnly: true)
+        } else {
+            let dir = URL.applicationSupportDirectory.appendingPathComponent("Filch", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            config = ModelConfiguration(url: dir.appendingPathComponent("Ledger.store"))
+        }
+        container = try ModelContainer(for: Schema(versionedSchema: SchemaV1.self),
+                                       migrationPlan: LedgerMigrations.self, configurations: config)
+    }
+
+    /// Done with this mail? An "unparsed" mark from an older parser is dropped so a newer parser gets a try.
+    public func isProcessed(_ key: String) throws -> Bool {
+        guard let source = try context.fetch(FetchDescriptor<MailSource>(predicate: #Predicate { $0.key == key })).first
+        else { return false }
+        guard source.outcome == "unparsed", source.parserVersion < Receipts.parserVersion else { return true }
+        context.delete(source)
+        try context.save()
+        return false
+    }
+
+    /// Entries whose day falls in `month`, newest first.
+    public func entries(in month: LocalDay) throws -> [LedgerEntry] {
+        try context.fetch(Self.monthDescriptor(month))
+    }
+
+    public static func monthDescriptor(_ month: LocalDay) -> FetchDescriptor<LedgerEntry> {
+        let from = month.monthStart.description, to = month.nextMonthStart.description
+        return FetchDescriptor(predicate: #Predicate { $0.day >= from && $0.day < to },
+                               sortBy: [SortDescriptor(\.day, order: .reverse), SortDescriptor(\.createdAt, order: .reverse)])
+    }
+}
+
+/// TCMB lookups for an import run, one download per bulletin day.
+@MainActor
+public final class RateBook {
+    private var bulletins: [LocalDay: Data?] = [:]
+    private let fetch: (LocalDay) async throws -> Data?
+
+    public init(fetch: @escaping (LocalDay) async throws -> Data? = TCMB.fetchArchive) { self.fetch = fetch }
+
+    public func resolve(_ currency: String, on day: LocalDay) async throws -> TCMB.Resolved? {
+        try await TCMB.resolve(currency, on: day) { d in
+            if let cached = bulletins[d] { return cached }
+            let data = try await fetch(d)
+            // Today's missing bulletin may still be published at 15:30: don't remember that gap.
+            if data != nil || d < LocalDay(Date()) { bulletins[d] = .some(data) }
+            return data
+        }
+    }
+}
+
+/// Mail → receipt → ledger entry. One entry per source message, ever.
+@MainActor
+public final class Importer {
+    public enum Outcome: Equatable { case added, duplicate, unparsed }
+
+    private let store: LedgerStore
+    private let rates: RateBook
+    private let today: () -> LocalDay
+    private let read: (MailMessage) async throws -> ParsedReceipt? // throws = can't read now, retry later
+
+    public init(store: LedgerStore, rates: RateBook, today: @escaping () -> LocalDay = { LocalDay(Date()) },
+                read: @escaping (MailMessage) async throws -> ParsedReceipt? = { Receipts.parse($0) }) {
+        self.read = read
+        (self.store, self.rates, self.today) = (store, rates, today)
+    }
+
+    /// `load` runs only for messages not seen before, so rescans cost one list call and no body downloads.
+    public func importMessage(account: String, id: String,
+                              load: () async throws -> MailMessage) async throws -> Outcome {
+        let key = "\(account)|\(id)"
+        if try store.isProcessed(key) { return .duplicate }
+        let message = try await load()
+        guard let receipt = try await read(message) else {
+            store.context.insert(MailSource(key: key, outcome: "unparsed"))
+            try store.context.save()
+            return .unparsed
+        }
+        let day = receipt.day ?? LocalDay(message.date)
+        let entry = LedgerEntry(sourceKey: key, merchant: receipt.merchant, category: receipt.category, day: day,
+                                dayFromMessage: receipt.day == nil, amount: receipt.amount,
+                                currency: receipt.currency, orderID: receipt.orderID, isRefund: receipt.isRefund)
+        await applyRate(to: entry, day: day, amount: receipt.amount)
+        store.context.insert(entry)
+        store.context.insert(MailSource(key: key, outcome: "imported"))
+        try store.context.save() // entry and source land together, or neither does
+        return .added
+    }
+
+    /// Retries rates still pending (the download failed) or provisional (today's bulletin wasn't out yet).
+    /// An entry whose download fails again stays as it is, for the next try. Returns how many got a rate.
+    @discardableResult public func resolveRates() async throws -> Int {
+        let open = try store.context.fetch(FetchDescriptor<LedgerEntry>(
+            predicate: #Predicate { $0.tryKurus == nil || $0.rateProvisional }))
+        for entry in open { await applyRate(to: entry, day: entry.localDay, amount: entry.originalAmount) }
+        try store.context.save()
+        return open.filter { $0.tryKurus != nil && !$0.rateProvisional }.count
+    }
+
+    /// TRY needs no rate. Foreign currency gets the TCMB rate of the payment day; on a network error the
+    /// entry is still saved with the rate pending, never with a guessed rate.
+    func applyRate(to entry: LedgerEntry, day: LocalDay, amount: Decimal) async {
+        if entry.currency == "TRY" {
+            entry.tryKurus = Self.kurus(amount)
+            return
+        }
+        guard let resolved = try? await rates.resolve(entry.currency, on: day) else { return useNearestRate(entry, day) }
+        entry.tryKurus = Self.kurus(Money.tryValue(amount, rate: resolved.rate))
+        entry.rate = resolved.rate.description
+        entry.rateDay = resolved.effectiveDay.description
+        entry.rateProvisional = day == today() && resolved.effectiveDay < day
+    }
+
+    /// No rate for the day (TCMB unreachable): borrow the exact rate of the nearest day already in the ledger,
+    /// marked provisional so `resolveRates` swaps in the right one later. Nothing nearby → stays pending.
+    /// ponytail: loads every exact entry of that currency; a few thousand rows at most, index it if that grows.
+    private func useNearestRate(_ entry: LedgerEntry, _ day: LocalDay) {
+        let code = entry.currency
+        let known = (try? store.context.fetch(FetchDescriptor<LedgerEntry>(
+            predicate: #Predicate { $0.currency == code && $0.rate != nil && !$0.rateProvisional }))) ?? []
+        let distance = { (e: LedgerEntry) in abs(LocalDay(key: e.rateDay ?? "")?.start().timeIntervalSince(day.start()) ?? .infinity) }
+        guard let nearest = known.min(by: { distance($0) < distance($1) }), let rate = nearest.rate,
+              let value = Decimal(string: rate, locale: Locale(identifier: "en_US_POSIX")) else { return }
+        entry.tryKurus = Self.kurus(Money.tryValue(entry.originalAmount, rate: value))
+        entry.rate = rate
+        entry.rateDay = nearest.rateDay
+        entry.rateProvisional = true
+    }
+
+    static func kurus(_ value: Decimal) -> Int64 {
+        (Money.round(value, scale: 2) * 100 as NSDecimalNumber).int64Value
+    }
+}
