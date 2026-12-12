@@ -69,6 +69,8 @@ final class GmailConnection: ObservableObject {
 
     private var access: (token: String, expires: Date)?
     private var refreshing: Task<String, Error>?
+    /// Ephemeral: the shared session would leave whole mails in the on-disk cache.
+    private let session = URLSession(configuration: .ephemeral)
     private static let scope = "https://www.googleapis.com/auth/gmail.readonly"
     private static let tokenURL = URL(string: "https://oauth2.googleapis.com/token")!
 
@@ -225,7 +227,7 @@ final class GmailConnection: ObservableObject {
     private func api(_ path: String, retry: Bool = true) async throws -> [String: Any] {
         var request = URLRequest(url: URL(string: "https://gmail.googleapis.com/gmail/v1/users/me/\(path)")!)
         request.setValue("Bearer \(try await token())", forHTTPHeaderField: "Authorization")
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401, retry {
             access = nil
@@ -243,7 +245,7 @@ final class GmailConnection: ObservableObject {
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(form.map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: .urlQueryValue)!)" }
             .joined(separator: "&").utf8)
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw GmailError(json["error"] as? String ?? "Google sign-in failed.")

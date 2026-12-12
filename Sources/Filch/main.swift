@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var sync: Sync!
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        URLCache.shared.removeAllCachedResponses() // builds before 2026-12-13 left mails in there; now only TCMB's rates
         do {
             store = try LedgerStore()
         } catch {
