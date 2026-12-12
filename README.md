@@ -9,8 +9,8 @@ in your Mac's menu bar, one click away.</p>
 > **Heads up: early days.** It works on my Mac and reads real receipts, but there's nothing to download yet.
 > If you're comfortable building from source, come along. The [plan](docs/plan.md) shows where it's headed.
 
-![The Filch panel in its light, Dark and Midnight looks: the month's total, the latest payments and the last Gmail scan](docs/screenshots/panel.png)
-<sub>The menu bar panel: light, Dark and Midnight. Every payment in these screenshots is made up.</sub>
+![The Filch panel in its light, Dark and Midnight looks: the month's total, every payment or one line per store, and the last Gmail scan](docs/screenshots/panel.png)
+<sub>The menu bar panel: light, Dark (added up per store) and Midnight. Every payment in these screenshots is made up.</sub>
 
 ## Why
 
