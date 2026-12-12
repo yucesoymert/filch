@@ -154,6 +154,11 @@ private struct Receipt: View {
     @EnvironmentObject private var gmail: GmailConnection
     @EnvironmentObject private var sync: Sync
     @State private var files: (png: URL?, pdf: URL?) = (nil, nil)
+    @State private var choosingMonth = false
+    @State private var refreshing = false // from the click: before the rate fetch lets the scan start, and 3 s at least
+
+    /// One flag for the arrow and the "Scanning Gmail…" line, so they start and stop together.
+    private var scanning: Bool { refreshing || sync.running }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// A month's first scan, before any of its receipts has landed. Rows take over as soon as one does.
@@ -169,7 +174,7 @@ private struct Receipt: View {
                 Text(month.date, format: .dateTime.month(.wide).year())
                     .font(.system(size: 15, weight: .medium))
                 Spacer()
-                monthMenu
+                monthButton
             }
             Button { (large, small) = (small, large) } label: {
                 amount(in: large).font(.system(size: 32, weight: .bold)).foregroundStyle(.primary)
@@ -211,10 +216,20 @@ private struct Receipt: View {
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
                 Spacer()
-                Button { Task { await refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                Button {
+                    refreshing = true
+                    Task {
+                        async let minimum: () = (try? Task.sleep(for: .seconds(3))) ?? ()
+                        await refresh()
+                        await minimum // a refresh always looks like one: arrow and "Scanning Gmail…" for 3 s at least
+                        refreshing = false
+                    }
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise").modifier(Spin(active: scanning))
+                }
                     .keyboardShortcut("r", modifiers: .command)
                     .help("Refresh (⌘R)")
-                    .disabled(sync.running)
+                    .disabled(scanning)
                 shareMenu
             }
             .buttonStyle(.bordered)
@@ -222,6 +237,21 @@ private struct Receipt: View {
         }
         .animation(reduceMotion ? nil : .smooth, value: total.net) // totals roll as receipts land
         .animation(reduceMotion ? nil : .smooth, value: entries.count)
+        .overlay(alignment: .topTrailing) {
+            ZStack(alignment: .topTrailing) {
+                if choosingMonth {
+                    Color.clear.contentShape(Rectangle()) // a click anywhere else on the receipt closes it
+                        .onTapGesture { showMonths(false) }
+                        .accessibilityHidden(true)
+                    MonthMenu(month: $month, close: { showMonths(false) })
+                        .padding(.top, 24) // under the chevron; the menu swells out of it
+                        .transition(reduceMotion ? .opacity : .asymmetric( // swells out of the icon, fades away in place
+                            insertion: .scale(scale: 0.15, anchor: .topTrailing).combined(with: .opacity),
+                            removal: .scale(scale: 0.94, anchor: .topTrailing).combined(with: .opacity)))
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .panelPointer)) { _ in choosingMonth = false } // reopen: closed
         .task(id: "\(month)|\(entries.count)|\(total.net)|\(total.pending)") {
             files = Export.files(month: month, entries: entries)
         }
@@ -245,19 +275,20 @@ private struct Receipt: View {
         }
     }
 
-    private var monthMenu: some View {
-        Menu {
-            ForEach(0..<12, id: \.self) { back in
-                let m = LocalDay(Calendar.current.date(byAdding: .month, value: -back, to: Date())!)
-                Button { month = m } label: { Text(m.date, format: .dateTime.month(.wide).year()) }
-            }
-        } label: {
-            Image(systemName: "chevron.up.chevron.down")
+    private var monthButton: some View {
+        Button { showMonths(!choosingMonth) } label: {
+            Image(systemName: "calendar").frame(width: 20, height: 20).contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
+        .buttonStyle(.plain)
+        .help("Choose month")
         .accessibilityLabel("Choose month")
+        .accessibilityValue(Text(month.date, format: .dateTime.month(.wide).year()))
+    }
+
+    private func showMonths(_ show: Bool) {
+        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : show ? .spring(duration: 0.38, bounce: 0.28) : .easeOut(duration: 0.18)) {
+            choosingMonth = show
+        }
     }
 
     private var shareMenu: some View {
@@ -288,20 +319,115 @@ private struct Receipt: View {
     }
 
     @ViewBuilder private var gmailLine: some View {
-        if sync.running {
-            HStack(spacing: 6) {
-                FloatingMark()
-                Text("Scanning Gmail…")
-            }
-            .font(.caption).foregroundStyle(.secondary)
+        if scanning {
+            Text("Scanning Gmail…") // the mark rides in an overlay: the line keeps the text's height, nothing shifts
+                .padding(.leading, 20)
+                .overlay(alignment: .leading) { FloatingMark() }
+                .font(.caption).foregroundStyle(Theme.brand.opacity(0.7))
         } else if let problem = sync.problem {
             Text(problem).font(.caption).foregroundStyle(.red).lineLimit(2)
         } else if gmail.email != nil {
             Text(sync.lastScan.map { "Gmail scanned \($0.formatted(date: .omitted, time: .shortened))" } ?? "Gmail connected")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Theme.brand.opacity(0.7)) // status line, not a merchant: brand tint
         } else {
             Button("Connect Gmail in Settings…", action: openSettings)
                 .buttonStyle(.link).font(.caption)
+        }
+    }
+}
+
+/// The month picker: a slip of the same paper that swells out of the chevron, months arriving one after another.
+/// Hover or arrow keys move a sliding highlight; Return picks, Escape closes. Scrolls when the receipt is short.
+private struct MonthMenu: View {
+    @Binding var month: LocalDay
+    let close: () -> Void
+    @State private var lit: Int?
+    @State private var shown = false
+    @FocusState private var focused: Bool
+    @Namespace private var highlight
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let months = (0..<12).map { LocalDay(Calendar.current.date(byAdding: .month, value: -$0, to: Date())!) }
+
+    var body: some View {
+        let list = VStack(spacing: 0) {
+            ForEach(months.indices, id: \.self) { item($0) }
+        }
+        .padding(5)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: lit)
+
+        ViewThatFits(in: .vertical) {
+            list
+            ScrollView { list }.scrollIndicators(.never)
+        }
+        .frame(width: 180)
+        .background(Theme.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.black.opacity(0.08), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.16), radius: 18, y: 8)
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focused)
+        .onKeyPress(.downArrow) { move(1) }
+        .onKeyPress(.upArrow) { move(-1) }
+        .onKeyPress(.return) { lit.map { pick(months[$0]) }; return .handled }
+        .onKeyPress(.escape) { close(); return .handled }
+        .onAppear {
+            lit = months.firstIndex { $0.monthStart == month.monthStart }
+            focused = true
+            shown = true
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Months")
+    }
+
+    private func item(_ i: Int) -> some View {
+        let m = months[i]
+        let selected = m.monthStart == month.monthStart
+        return Button { pick(m) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).opacity(selected ? 1 : 0)
+                Text(m.date, format: .dateTime.month(.wide).year())
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+            .foregroundStyle(lit == i ? Theme.paper : .primary)
+            .background {
+                if lit == i {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.brand)
+                        .matchedGeometryEffect(id: "lit", in: highlight)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { if $0 { lit = i } }
+        .opacity(shown ? 1 : 0)
+        .offset(y: shown || reduceMotion ? 0 : -8)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3).delay(0.04 + Double(i) * 0.016), value: shown)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func move(_ step: Int) -> KeyPress.Result {
+        lit = min(max((lit ?? -1) + step, 0), months.count - 1)
+        return .handled
+    }
+
+    private func pick(_ m: LocalDay) {
+        month = m
+        close()
+    }
+}
+
+/// Turns the refresh arrow while a scan runs; stops the moment the scan ends.
+private struct Spin: ViewModifier {
+    let active: Bool
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content.symbolEffect(.rotate.clockwise, options: .speed(4), isActive: active)
+                .id(active) // a new view on stop: halts mid-turn, in step with the "Scanning Gmail…" line
+        } else {
+            content // ponytail: no spin on macOS 14; a TimelineView rotation if anyone runs it there
         }
     }
 }
