@@ -68,9 +68,11 @@ and a review list for receipts Filch wasn't sure about.
   ([5-minute setup](docs/gmail-setup.md)), with read-only access. Your mail goes from Google straight to your Mac.
 - **Read on your Mac.** Receipts are read by Apple's on-device model (macOS 26+ with Apple Intelligence). No mail
   is sent to an AI service. Without the model, Filch falls back to built-in rules for Apple receipts.
-- **Only what it needs.** Filch keeps date, merchant, amount, currency and the rate it used. Mail bodies and
-  attachments are dropped right after reading. The whole ledger is a small file in
-  `~/Library/Application Support/Filch`.
+- **Only what it needs.** Filch keeps the payment (date, merchant, amount, currency, category, order number, the rate
+  it used) and the mail's ID, so it isn't read twice. The mail's text is dropped right after reading. The whole
+  ledger is a small file in `~/Library/Application Support/Filch`.
+
+The [privacy policy](docs/privacy.md) has the full list.
 
 ## Build it yourself
 
@@ -87,7 +89,7 @@ Then open Settings from the gear in the panel, connect Gmail with your own clien
 |---|---|
 | `Sources/FilchCore` | The brains, no UI: receipt checks, the SwiftData ledger, dedup, TCMB rates |
 | `Sources/Filch` | The app: menu bar panel, details window, settings, Gmail sign-in, on-device reading, export |
-| [docs/](docs) | [Gmail setup](docs/gmail-setup.md), and the [plan](docs/plan.md) ([Türkçe](docs/plan.tr.md)) |
+| [docs/](docs) | [Gmail setup](docs/gmail-setup.md), [privacy policy](docs/privacy.md), and the [plan](docs/plan.md) ([Türkçe](docs/plan.tr.md)) |
 | [design/](design) | UI mocks and the app icon (SVG master) |
 
 ## License
