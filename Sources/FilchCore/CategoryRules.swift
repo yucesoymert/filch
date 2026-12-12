@@ -63,7 +63,7 @@ public struct CategoryRules: RawRepresentable, Equatable, Sendable {
     public func isOwn(_ merchant: String) -> Bool { saved.stores[Self.name(merchant)] != nil }
 
     /// The reader doesn't always spell a store the same way: "Pokémon GO" and "Pokemon Go" are one.
-    private static func name(_ text: String) -> String {
+    static func name(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
             .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
     }

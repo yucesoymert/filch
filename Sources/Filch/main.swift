@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: ReceiptPanel!
     private var panelContent: NSHostingController<AnyView>!
     private var outsideClick: Any?
+    private var following: Task<Void, Never>?
     private var windows: [String: NSWindow] = [:]
     let gmail = GmailConnection()
     private var store: LedgerStore!
@@ -60,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panelContent.sizingOptions = []
         panel.contentViewController = panelContent
         NotificationCenter.default.addObserver(forName: .panelResized, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { if self?.panel.isVisible == true { self?.fitPanel() } }
+            MainActor.assumeIsolated { if self?.panel.isVisible == true { self?.followContent() } }
         }
     }
 
@@ -80,12 +81,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Height 0 asks the receipt for its own height (HangFromTop).
+    private var fittingSize: CGSize { panelContent.sizeThatFits(in: CGSize(width: 340, height: 0)) }
+
+    /// The receipt changed height, maybe animated. The window grows at once but shrinks only when the animation
+    /// (0.35 s) is over, so it never cuts the paper; what it has too much is see-through. The shadow follows.
+    private func followContent() {
+        if fittingSize.height > panel.frame.height { fitPanel() }
+        following?.cancel()
+        following = Task {
+            let end = Date().addingTimeInterval(0.45)
+            while Date() < end {
+                panel.invalidateShadow()
+                try? await Task.sleep(for: .milliseconds(16))
+                if Task.isCancelled { return }
+            }
+            fitPanel()
+        }
+    }
+
     /// Sizes the panel to its content, centered under the icon with its top edge just below it, inside the
     /// icon's screen. Returns the icon's x inside the panel, for the pointer.
     @discardableResult private func fitPanel() -> CGFloat? {
         guard let button = statusItem.button, let buttonWindow = button.window else { return nil }
         let anchor = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
-        let size = panelContent.sizeThatFits(in: CGSize(width: 340, height: 10_000))
+        let size = fittingSize
         let screen = buttonWindow.screen?.visibleFrame ?? .zero
         var x = anchor.midX - size.width / 2
         x = min(max(x, screen.minX + 8), screen.maxX - size.width - 8)

@@ -158,8 +158,14 @@ struct PanelView: View {
     @AppStorage(Display.large) private var large = "TRY"
     @AppStorage(Display.small) private var small = "USD"
     @AppStorage(DarkTheme.key) private var theme = DarkTheme.dark
+    @AppStorage(Receipt.byStoreKey) private var byStore = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        HangFromTop { paper }
+    }
+
+    private var paper: some View {
         MonthEntries(month) { entries in
             Receipt(month: $month, entries: entries, large: $large, small: $small, rates: rates, rateFailed: rateFailed,
                     openDetails: openDetails, openSettings: openSettings, refresh: refresh)
@@ -179,6 +185,7 @@ struct PanelView: View {
         }
         .task(id: Set([large, small])) { await refreshRate() } // a swap keeps the set: no download
         .task(id: month) { await sync.importMonth(month) }      // picking a month imports it
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .smooth(duration: 0.35), value: byStore) // rows, paper, buttons
     }
 
     private func refresh() async {
@@ -205,6 +212,19 @@ struct PanelView: View {
     }
 }
 
+/// Keeps the receipt at its own height and its top at the window's, also while the window is taller or (for the one
+/// frame before it grows) shorter; a plain frame would center it then. Asked with height 0, it tells that height.
+private struct HangFromTop: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let own = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: own.width, height: proposal.height.flatMap { $0 > 0 ? $0 : nil } ?? own.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
 private struct Receipt: View {
     @Binding var month: LocalDay
     let entries: [LedgerEntry]
@@ -219,6 +239,8 @@ private struct Receipt: View {
     @EnvironmentObject private var sync: Sync
     @State private var files: (png: URL?, pdf: URL?) = (nil, nil)
     @State private var choosingMonth = false
+    static let byStoreKey = "panel.byStore"
+    @AppStorage(byStoreKey) private var byStore = false
     @State private var refreshing = false // from the click: before the rate fetch lets the scan start, and 3 s at least
 
     /// One flag for the arrow and the "Scanning Gmail…" line, so they start and stop together.
@@ -238,6 +260,7 @@ private struct Receipt: View {
                 Text(month.date, format: .dateTime.month(.wide).year())
                     .font(.system(size: 15, weight: .medium))
                 Spacer()
+                if !entries.isEmpty { groupButton }
                 monthButton
             }
             Button { (large, small) = (small, large) } label: {
@@ -257,10 +280,24 @@ private struct Receipt: View {
                 Text(gmail.email == nil ? "No payments yet." : "No payments this month.")
                     .foregroundStyle(.secondary).padding(.vertical, 6)
             } else {
-                // Grid: the date column takes the widest date, so merchants start on one line.
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 8) {
-                    ForEach(entries.prefix(5)) { row($0) }
+                let groups = byStore ? StoreGroup.of(entries) : []
+                let list = list(groups)
+                ZStack(alignment: .top) {
+                    Group {
+                        if (byStore ? groups.count : entries.count) <= Self.fullRows {
+                            list
+                        } else {
+                            ScrollView { list }.frame(height: Self.scrollHeight)
+                        }
+                    }
+                    .id("\(month)|\(byStore)") // another month, or the other view, starts at its top
+                    .transition(reduceMotion ? .opacity : .asymmetric( // one list leaves, then the other arrives: never both readable
+                        insertion: .scale(scale: 0.94, anchor: .top).combined(with: .opacity)
+                            .animation(.smooth(duration: 0.25).delay(0.1)),
+                        removal: .opacity.animation(.easeOut(duration: 0.12))))
                 }
+                .clipped() // the longer list doesn't run over the buttons while the receipt closes up
+                .padding(.trailing, -16) // the scroller runs in the receipt's margin, clear of the amounts
                 if total.pending > 0 {
                     Label("\(total.pending) waiting for an exchange rate", systemImage: "clock")
                         .font(.caption).foregroundStyle(.secondary).padding(.top, 8)
@@ -324,6 +361,45 @@ private struct Receipt: View {
         }
     }
 
+    /// Up to this many payments the receipt just gets longer; past it the list scrolls, cut mid-row to show there's
+    /// more. About 500 pt in all, so it fits under the menu bar of every Mac display. Rows are 16 pt, 8 apart.
+    private static let fullRows = 11, scrollHeight: CGFloat = 10.5 * 24
+
+    /// Every payment, or one line per store. Grid: the first column (date or count) takes its widest text, so
+    /// merchants start on one line.
+    private func list(_ groups: [StoreGroup]) -> some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 8) {
+            if byStore {
+                ForEach(groups) { row($0) }
+            } else {
+                ForEach(entries) { row($0) }
+            }
+        }
+        .padding(.trailing, 16)
+    }
+
+    private func row(_ g: StoreGroup) -> some View {
+        GridRow {
+            Text("\(g.count)×").monospacedDigit()
+                .accessibilityLabel(g.count == 1 ? "1 payment" : "\(g.count) payments")
+            Text(g.merchant).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if g.pending > 0 {
+                    Image(systemName: "clock").font(.caption).foregroundStyle(.secondary)
+                        .accessibilityLabel("\(g.pending) waiting for an exchange rate")
+                }
+                if let net = g.net {
+                    Text(net, format: .currency(code: "TRY"))
+                } else {
+                    Text("rate pending").foregroundStyle(.secondary)
+                }
+            }
+            .monospacedDigit()
+            .gridColumnAlignment(.trailing)
+            .help(g.pending > 0 ? "\(g.pending) of \(g.count) waiting for an exchange rate, not in this sum" : "")
+        }
+    }
+
     private func row(_ e: LedgerEntry) -> some View {
         GridRow {
             Text(e.localDay.date, format: .dateTime.day().month(.abbreviated)).monospacedDigit()
@@ -340,6 +416,19 @@ private struct Receipt: View {
             .help(e.rate.map { "\(e.originalAmount.formatted(.currency(code: e.currency))) at TCMB \($0) of \(e.rateDay ?? "")"
                 + (e.rateProvisional ? " (nearest available; updates when that day's rate is fetched)" : "") } ?? "")
         }
+    }
+
+    private var groupButton: some View {
+        Button { byStore.toggle() } label: {
+            Image(systemName: byStore ? "storefront.fill" : "storefront")
+                .foregroundStyle(byStore ? Theme.brand : .primary)
+                .contentTransition(.opacity) // fills in place; the symbol "replace" effect shrinks it away and back
+                .frame(width: 20, height: 20).contentShape(Rectangle())
+        }
+        .buttonStyle(SwitchButton())
+        .help(byStore ? "Show every payment" : "Group by store")
+        .accessibilityLabel("Group by store")
+        .accessibilityAddTraits(byStore ? [.isToggle, .isSelected] : .isToggle)
     }
 
     private var monthButton: some View {
@@ -423,6 +512,18 @@ private struct PaperButton: ButtonStyle {
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .onHover { hovered = $0 }
         }
+    }
+}
+
+/// An icon that switches something on and off: gives a little under the click, no bounce.
+private struct SwitchButton: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.9 : 1)
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .animation(.easeOut(duration: configuration.isPressed ? 0.08 : 0.2), value: configuration.isPressed)
     }
 }
 

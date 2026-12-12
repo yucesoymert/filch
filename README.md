@@ -23,9 +23,9 @@ this month, and on what?"
 
 ## What it does
 
-- **Lives in the menu bar.** Click the icon to see this month's total, your latest payments (date, who you
-  paid, how much) and when Gmail was last checked. Flip back through earlier months anytime, and watch the
-  total count its way there.
+- **Lives in the menu bar.** Click the icon to see this month's total, every payment (date, who you paid, how
+  much) and when Gmail was last checked. One click adds them up per store. Flip back through earlier months
+  anytime, and watch the total count its way there.
 - **Shows where it went.** Details (⇧⌘D) opens the whole month: a chart by category, every payment on one long
   receipt, and a filter for a single store. All your months wait in the sidebar; fold it away with ⌃⌘S.
 - **Learns your categories.** A game filed under subscriptions? Click the category and pick another, or make your own.

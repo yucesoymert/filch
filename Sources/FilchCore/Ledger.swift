@@ -68,6 +68,30 @@ public enum SchemaV1: VersionedSchema {
 public typealias LedgerEntry = SchemaV1.LedgerEntry
 public typealias MailSource = SchemaV1.MailSource
 
+/// A month's payments to one store, as one line. A receipt shared by several stores ("Zed+ + Maps") is a store of
+/// its own here: counted under each, the lines would add up to more than the month.
+public struct StoreGroup: Identifiable, Equatable {
+    public let id: String
+    public let merchant: String // as its first entry spells it
+    public let count: Int
+    public let net: Decimal?    // refunds subtracted, pending ones left out; nil = every rate is still pending
+    public let pending: Int
+
+    /// Largest sum first; stores without a sum yet come last.
+    public static func of(_ entries: [LedgerEntry]) -> [StoreGroup] {
+        Dictionary(grouping: entries) { CategoryRules.name($0.merchant) }.map { id, own in
+            let known = own.compactMap(\.signedTRY)
+            return StoreGroup(id: id, merchant: own[0].merchant, count: own.count,
+                              net: known.isEmpty ? nil : known.reduce(0, +), pending: own.count - known.count)
+        }
+        .sorted { a, b in
+            if a.net == b.net { return a.id < b.id }
+            guard let x = a.net, let y = b.net else { return a.net != nil }
+            return x > y
+        }
+    }
+}
+
 public enum LedgerMigrations: SchemaMigrationPlan {
     public static var schemas: [any VersionedSchema.Type] { [SchemaV1.self] }
     public static var stages: [MigrationStage] { [] }
