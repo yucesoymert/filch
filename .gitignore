@@ -1,0 +1,8 @@
+.DS_Store
+.build/
+build/
+*.app
+.swiftpm/
+# local only
+PROGRESS.md
+client_secret*.json
