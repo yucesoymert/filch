@@ -1,0 +1,518 @@
+import Charts
+import FilchCore
+import SwiftData
+import SwiftUI
+
+/// The details window (design/mocks/fis-warm-paper-vivid.png): the archive of months on the left, the chosen
+/// month's categories and payments on the right. ponytail: read-only; editing, search and review come in phase 3.
+struct DetailsView: View {
+    @Query(sort: [SortDescriptor(\LedgerEntry.day, order: .reverse), SortDescriptor(\LedgerEntry.createdAt, order: .reverse)])
+    private var all: [LedgerEntry]
+    @State private var month: LocalDay? = LocalDay(Date()).monthStart
+    @State private var store: String? // nil = every store
+    @AppStorage("archiveWidth") private var archiveWidth = 240.0
+    @State private var dragStart: Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let rail = 72.0, wide = 236.0...320.0 // wide's floor fits "September · 12 payments · ₺12,6k" on one line
+
+    /// Where a dragged sidebar lands: a rail of tiles or the wide archive, never in between.
+    static func snap(_ width: Double) -> Double {
+        width < (rail + wide.lowerBound) / 2 ? rail : min(max(width, wide.lowerBound), wide.upperBound)
+    }
+
+    var body: some View {
+        var byMonth = Dictionary(grouping: all) { $0.localDay.monthStart }
+        let now = LocalDay(Date()).monthStart
+        if byMonth[now] == nil { byMonth[now] = [] } // this month is always there, payments or not
+
+        let width = Self.snap(archiveWidth)
+        let shown = byMonth.mapValues { Self.filter($0, store: store) } // months stay listed, even with no match
+        return HStack(spacing: 0) {
+            Archive(byMonth: shown, selection: $month, compact: width == Self.rail)
+                .frame(width: width)
+                .overlay(alignment: .trailing) { resizeHandle(width) }
+            Group {
+                if let month {
+                    MonthDetail(month: month, entries: shown[month] ?? [], whole: byMonth[month] ?? [],
+                                stores: Self.stores(byMonth[month] ?? [], keeping: store), store: $store)
+                } else {
+                    Text("Choose a month").foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.panel)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous)) // the archive wraps around it
+            .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+            .padding([.top, .bottom, .trailing], 8)
+        }
+        .background(Theme.rail)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: width)
+        .frame(minWidth: 900, minHeight: 560)
+    }
+}
+
+extension DetailsView {
+    /// The stores on a receipt: the Reader joins several with " + " ("Zed+ + Maps").
+    static func stores(of e: LedgerEntry) -> [String] { e.merchant.components(separatedBy: " + ") }
+
+    /// The month's stores for the menu, plus the chosen one, so the filter still shows in a month without it.
+    static func stores(_ entries: [LedgerEntry], keeping chosen: String? = nil) -> [String] {
+        Set(entries.flatMap(stores(of:)) + [chosen].compactMap { $0 }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// ponytail: a receipt shared by two stores counts in full under both; the ledger has no per-item amounts.
+    static func filter(_ entries: [LedgerEntry], store: String?) -> [LedgerEntry] {
+        guard let store else { return entries }
+        return entries.filter { stores(of: $0).contains(store) }
+    }
+
+    /// The archive's right edge: drag to resize the wide archive, or below halfway to fold it into the rail.
+    fileprivate func resizeHandle(_ width: Double) -> some View {
+        Color.clear
+            .frame(width: 10)
+            .contentShape(Rectangle())
+            .onHover { $0 ? NSCursor.resizeLeftRight.push() : NSCursor.pop() }
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { drag in
+                    let start = dragStart ?? width
+                    dragStart = start
+                    archiveWidth = Self.snap(start + drag.translation.width)
+                }
+                .onEnded { _ in dragStart = nil })
+            .offset(x: 5)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The month archive. Wide: a month tile, the name, the payment count and a short total. Rail: the tiles only.
+/// ↑↓ move the selection.
+private struct Archive: View {
+    let byMonth: [LocalDay: [LedgerEntry]]
+    @Binding var selection: LocalDay?
+    let compact: Bool
+    @State private var hovered: LocalDay?
+    @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let months = byMonth.keys.sorted(by: >)
+        let years = Dictionary(grouping: months, by: \.year).sorted { $0.key > $1.key }
+        ScrollView {
+            VStack(alignment: compact ? .center : .leading, spacing: 2) {
+                ForEach(years, id: \.key) { year, inYear in
+                    Text(String(year)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .padding(.horizontal, compact ? 0 : 8).padding(.top, 10).padding(.bottom, 4)
+                    ForEach(inYear, id: \.self) { row($0) }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
+            .padding(.horizontal, compact ? 6 : 10)
+            .padding(.bottom, 10)
+        }
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focused)
+        .onKeyPress(.downArrow) { step(1, in: months) }
+        .onKeyPress(.upArrow) { step(-1, in: months) }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: compact)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.15), value: hovered)
+    }
+
+    private func row(_ m: LocalDay) -> some View {
+        let entries = byMonth[m] ?? [], total = MonthTotal(entries), selected = m == selection
+        return Button { selection = m } label: {
+            HStack(spacing: 10) {
+                Text(m.date, format: .dateTime.month(.abbreviated))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(selected ? Theme.paper : .primary)
+                    .frame(width: 40, height: 40)
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(selected ? Theme.brand : .primary.opacity(hovered == m ? 0.1 : 0.06)))
+                if !compact {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(m.date, format: .dateTime.month(.wide)).fontWeight(.medium).lineLimit(1)
+                        Text("^[\(entries.count) payment](inflect: true)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    if total.pending > 0 { Image(systemName: "clock").font(.caption).foregroundStyle(.secondary) }
+                    Text(shortLira(total.net)).font(.callout.weight(.semibold)).monospacedDigit().fixedSize()
+                        .foregroundStyle(selected ? .primary : .secondary)
+                }
+            }
+            .padding(compact ? 2 : 6)
+            .background(RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(!compact && (selected || hovered == m) ? Color.primary.opacity(selected ? 0.07 : 0.04) : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 ? m : (hovered == m ? nil : hovered) }
+        .help(compact ? "\(m.date.formatted(.dateTime.month(.wide).year())) · \(entries.count) · \(total.net.formatted(.currency(code: "TRY")))" : "")
+        .accessibilityLabel("\(m.date.formatted(.dateTime.month(.wide).year())), \(entries.count) payments, \(total.net.formatted(.currency(code: "TRY")))")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func step(_ by: Int, in months: [LocalDay]) -> KeyPress.Result {
+        let i = selection.flatMap(months.firstIndex(of:)) ?? -by
+        selection = months[min(max(i + by, 0), months.count - 1)]
+        return .handled
+    }
+}
+
+/// ₺640 · ₺1k · ₺12,6k: whole lira under a thousand, thousands with at most one decimal.
+func shortLira(_ value: Decimal, locale: Locale = .current) -> String {
+    let lira = NSDecimalNumber(decimal: value).doubleValue
+    return abs(lira) < 1000 ? "₺" + lira.formatted(.number.precision(.fractionLength(0)).locale(locale))
+        : "₺" + (lira / 1000).formatted(.number.precision(.fractionLength(0...1)).locale(locale)) + "k"
+}
+
+/// One category's share of the month, in TRY.
+struct Slice: Equatable {
+    let name: String
+    let value: Decimal
+
+    /// Per category in the palette's order. Unknown or missing categories count as Other; payments still
+    /// waiting for a rate are left out, and so is a category whose refunds cancel it out.
+    static func of(_ entries: [LedgerEntry]) -> [Slice] {
+        let sums = Dictionary(grouping: entries, by: category)
+            .mapValues { $0.compactMap(\.signedTRY).reduce(0, +) }
+        return Theme.categories.compactMap { c in sums[c].flatMap { $0 > 0 ? Slice(name: c, value: $0) : nil } }
+    }
+
+    /// The entry's category as charted: unknown or missing → Other.
+    static func category(_ e: LedgerEntry) -> String {
+        e.category.flatMap { Theme.categories.contains($0) ? $0 : nil } ?? "Other"
+    }
+
+    /// The slice under a point on the ring, as a fraction of a turn clockwise from 12 o'clock (how Charts draws it).
+    static func at(fraction: Double, in slices: [Slice]) -> Slice? {
+        let sum = slices.reduce(0) { $0 + $1.value }
+        guard sum > 0 else { return nil }
+        var start: Decimal = 0
+        for s in slices {
+            start += s.value
+            if Decimal(fraction) < start / sum { return s }
+        }
+        return slices.last
+    }
+
+    var double: Double { NSDecimalNumber(decimal: value).doubleValue }
+}
+
+private struct MonthDetail: View {
+    let month: LocalDay
+    let entries: [LedgerEntry] // what the store filter lets through
+    let whole: [LedgerEntry]   // the full month: what Share exports, whatever the filter
+    let stores: [String]
+    @Binding var store: String?
+    @EnvironmentObject private var sync: Sync
+    @State private var hovered: String?
+    @State private var hoveredRow: PersistentIdentifier?
+    @State private var choosingPalette = false
+    @State private var choosingStore = false
+    @State private var storeLit = false
+    @AppStorage(ChartPalette.key) private var palette = ChartPalette.vivid
+    @State private var refreshing = false
+    @State private var files: (png: URL?, pdf: URL?) = (nil, nil)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let ring = 0.64 // inner radius of the donut, as a share of the outer one
+    private var total: MonthTotal { MonthTotal(entries) }
+    private var scanning: Bool { refreshing || sync.running }
+
+    var body: some View {
+        let slices = Slice.of(entries)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(month.date, format: .dateTime.month(.wide).year())
+                        .font(.system(size: 26, weight: .bold))
+                    Spacer()
+                    storeButton
+                }
+                if entries.isEmpty {
+                    Text(sync.current == month && whole.isEmpty ? "Reading this month's receipts…"
+                         : store.map { "No \($0) payments this month." } ?? "No payments this month.")
+                        .foregroundStyle(.secondary).padding(.top, 12)
+                } else {
+                    HStack(spacing: 36) {
+                        // One chart per month and store: Charts traps (EXC_BREAKPOINT in its renderer) when it animates
+                        // one set of slices into another, so they cross-fade instead of morphing.
+                        donut(slices).id("\(month)|\(store ?? "")").transition(.opacity).frame(width: 180, height: 180)
+                        legend(slices)
+                    }
+                    .padding(.top, 22)
+                    ledger.padding(.top, 24)
+                }
+            }
+            .padding(28)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity) // the scroll view spans the column: its bar sits at the window edge
+        }
+        .overlayPreferenceValue(StoreButtonBounds.self) { anchor in
+            GeometryReader { g in
+                if let anchor { storeMenu(under: g[anchor], in: g.size) }
+            }
+        }
+        .onChange(of: month) { showStores(false) }
+        .contentMargins(.vertical, 14, for: .scrollIndicators) // the bar ends before the panel's rounded corners cut it
+        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: hovered)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.15), value: hoveredRow)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: palette)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: month) // rows, ring and totals glide between months
+        .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: store)
+        .toolbar {
+            ToolbarItemGroup {
+                Button { choosingPalette.toggle() } label: { Label("Colors", systemImage: "paintpalette") }
+                    .help("Chart colors")
+                    .popover(isPresented: $choosingPalette, arrowEdge: .bottom) { PalettePicker(palette: $palette) }
+                Button {
+                    refreshing = true
+                    Task {
+                        async let minimum: () = (try? Task.sleep(for: .seconds(3))) ?? ()
+                        await sync.importMonth(month)
+                        await minimum // same promise as the panel: a refresh looks like one
+                        refreshing = false
+                    }
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise").modifier(Spin(active: scanning))
+                }
+                .help("Refresh this month from Gmail")
+                .disabled(scanning)
+                Menu {
+                    if let png = files.png { ShareLink("Share Image", item: png) }
+                    if let pdf = files.pdf { ShareLink("Share PDF Report", item: pdf) }
+                } label: {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+                .help("Share this month (all stores)")
+                .disabled(whole.isEmpty)
+            }
+        }
+        .task(id: "\(month)|\(whole.count)|\(MonthTotal(whole).net)|\(MonthTotal(whole).pending)") {
+            files = Export.files(month: month, entries: whole)
+        }
+    }
+
+    /// Filled like the chosen month's tile while a filter is on, so a partial total never passes for the whole.
+    private var storeButton: some View {
+        Button { showStores(!choosingStore) } label: {
+            HStack(spacing: 6) {
+                Text(store ?? "All Stores").lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                    .rotationEffect(.degrees(choosingStore ? 180 : 0))
+            }
+            .font(.callout.weight(.medium))
+            .foregroundStyle(store == nil ? .primary : Theme.paper)
+            .padding(.horizontal, 12).frame(height: 28)
+            .background(Capsule().fill(store == nil ? .primary.opacity(storeLit || choosingStore ? 0.1 : 0.06) : Theme.brand))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: 220, alignment: .trailing)
+        .onHover { storeLit = $0 }
+        .anchorPreference(key: StoreButtonBounds.self, value: .bounds) { $0 }
+        .help("Show one store's payments, in every month")
+        .accessibilityLabel("Store")
+        .accessibilityValue(store ?? "All Stores")
+    }
+
+    private func storeMenu(under button: CGRect, in size: CGSize) -> some View {
+        ZStack(alignment: .topTrailing) {
+            if choosingStore {
+                Color.clear.contentShape(Rectangle()) // a click anywhere else on the month closes it
+                    .onTapGesture { showStores(false) }
+                    .accessibilityHidden(true)
+                PaperMenu(label: "Stores", titles: ["All Stores"] + stores,
+                          selected: store.map { (stores.firstIndex(of: $0) ?? -1) + 1 } ?? 0, width: 240,
+                          pick: { store = $0 == 0 ? nil : stores[$0 - 1] }, close: { showStores(false) })
+                    .padding(.top, button.maxY + 6)
+                    .padding(.trailing, size.width - button.maxX)
+                    .padding(.bottom, 16)
+                    .frame(width: size.width, height: size.height, alignment: .topTrailing)
+                    .transition(PaperMenu.transition(from: UnitPoint(x: button.maxX / size.width, y: button.maxY / size.height),
+                                                     reduceMotion: reduceMotion))
+            }
+        }
+    }
+
+    private func showStores(_ show: Bool) {
+        withAnimation(PaperMenu.animation(opening: show, reduceMotion: reduceMotion)) { choosingStore = show }
+    }
+
+    private func donut(_ slices: [Slice]) -> some View {
+        let focus = slices.first { $0.name == hovered }
+        return Chart(slices, id: \.name) { s in
+            SectorMark(angle: .value("TRY", s.double), innerRadius: .ratio(Self.ring), angularInset: 1.5)
+                .cornerRadius(4)
+                .foregroundStyle(Theme.color(of: s.name, in: palette))
+                .opacity(hovered == nil || hovered == s.name ? 1 : 0.3)
+        }
+        .chartLegend(.hidden)
+        .overlay {
+            VStack(spacing: 2) {
+                Text(focus?.name ?? "Total").font(.caption).foregroundStyle(.secondary)
+                let shown = focus?.value ?? total.net
+                Text(shown, format: .currency(code: "TRY"))
+                    .font(.system(size: 16, weight: .semibold)).monospacedDigit()
+                    .contentTransition(.numericText(value: NSDecimalNumber(decimal: shown).doubleValue))
+            }
+            .allowsHitTesting(false)
+        }
+        .overlay {
+            GeometryReader { g in
+                Color.clear.contentShape(Circle()).onContinuousHover { phase in
+                    guard case .active(let p) = phase else { hovered = nil; return }
+                    let dx = p.x - g.size.width / 2, dy = p.y - g.size.height / 2
+                    let r = hypot(dx, dy), outer = min(g.size.width, g.size.height) / 2
+                    guard r <= outer, r >= outer * Self.ring else { hovered = nil; return }
+                    let turn = atan2(dx, -dy) / (2 * .pi) // 0 at 12 o'clock, clockwise
+                    hovered = Slice.at(fraction: turn < 0 ? turn + 1 : turn, in: slices)?.name
+                }
+            }
+        }
+        .accessibilityHidden(true) // the legend beside it reads out every category
+    }
+
+    private func legend(_ slices: [Slice]) -> some View {
+        let sum = slices.reduce(0) { $0 + $1.value }
+        return Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 0) { // centered: dots sit on the text line
+            ForEach(slices, id: \.name) { s in
+                GridRow {
+                    Circle().fill(Theme.color(of: s.name, in: palette)).frame(width: 9, height: 9)
+                    Text(s.name).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(s.value, format: .currency(code: "TRY")).monospacedDigit().gridColumnAlignment(.trailing)
+                    Text((s.value / sum), format: .percent.precision(.fractionLength(0)))
+                        .foregroundStyle(.secondary).monospacedDigit().gridColumnAlignment(.trailing)
+                }
+                .padding(.vertical, 7)
+                .opacity(hovered == nil || hovered == s.name ? 1 : 0.45)
+                .contentShape(Rectangle())
+                .onHover { hovered = $0 ? s.name : nil }
+                if s != slices.last { Divider().gridCellUnsizedAxes(.horizontal) }
+            }
+        }
+        .frame(maxWidth: 360)
+    }
+
+    /// Every payment of the month on a receipt card, its tip pointing up at the donut.
+    private var ledger: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Payments").font(.headline)
+                Spacer()
+                Text("^[\(entries.count) payment](inflect: true)").font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10).padding(.bottom, 8)
+            let foreign = entries.contains { $0.currency != "TRY" } // the original-amount column only when needed
+            ForEach(entries) { e in
+                row(e, foreign: foreign).transition(.opacity.combined(with: .offset(y: 6)))
+            }
+            Dashes().stroke(.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                .frame(height: 1).padding(.horizontal, 10).padding(.vertical, 12)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Total").font(.headline)
+                Spacer()
+                Text(total.net, format: .currency(code: "TRY")).font(.system(size: 17, weight: .bold)).monospacedDigit()
+                    .contentTransition(.numericText(value: NSDecimalNumber(decimal: total.net).doubleValue))
+            }
+            .padding(.horizontal, 10)
+            if total.pending > 0 {
+                Label("\(total.pending) waiting for an exchange rate", systemImage: "clock")
+                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.top, 6)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 16 + ReceiptShape.pointer)
+        .padding(.bottom, 16 + ReceiptShape.tooth)
+        .background(ReceiptShape(pointerX: 90).fill(Theme.card).shadow(color: .black.opacity(0.12), radius: 14, y: 6))
+        .overlay(ReceiptShape(pointerX: 90).stroke(.black.opacity(0.08), lineWidth: 0.5))
+    }
+
+    /// date · merchant · category · original amount (foreign only) · TRY. Fixed columns, so rows can light up.
+    private func row(_ e: LedgerEntry, foreign: Bool) -> some View {
+        let category = Slice.category(e)
+        return HStack(spacing: 14) {
+            Text(e.localDay.date, format: .dateTime.day().month(.abbreviated))
+                .monospacedDigit().foregroundStyle(.secondary).frame(width: 54, alignment: .leading)
+            Text(e.merchant).fontWeight(.medium).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1) // the name keeps its room; other columns are fixed
+            HStack(spacing: 6) {
+                Circle().fill(Theme.color(of: category, in: palette)).frame(width: 7, height: 7)
+                Text(category)
+            }
+            .foregroundStyle(.secondary).frame(width: 104, alignment: .leading)
+            if foreign {
+                Text(e.currency == "TRY" ? "" : e.originalAmount.formatted(.currency(code: e.currency)))
+                    .foregroundStyle(.secondary).monospacedDigit().frame(width: 70, alignment: .trailing)
+            }
+            Group {
+                if let value = e.signedTRY {
+                    Text(value, format: .currency(code: "TRY"))
+                } else {
+                    Label("rate pending", systemImage: "clock").labelStyle(.iconOnly).foregroundStyle(.secondary)
+                }
+            }
+            .fontWeight(.semibold).monospacedDigit().frame(width: 88, alignment: .trailing)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.primary.opacity(hoveredRow == e.id ? 0.06 : 0)))
+        .contentShape(Rectangle())
+        .onHover { hoveredRow = $0 ? e.id : nil }
+        .opacity(hovered == nil || hovered == category ? 1 : 0.35)
+        .help(e.rate.map { "\(e.originalAmount.formatted(.currency(code: e.currency))) at TCMB \($0) of \(e.rateDay ?? "")"
+            + (e.rateProvisional ? " (nearest available; updates when that day's rate is fetched)" : "") } ?? (e.tryKurus == nil ? "Waiting for an exchange rate" : "")) // TRY needs no rate
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Where the store button sits, so its menu opens right under it.
+private struct StoreButtonBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
+}
+
+/// Palette strips, like a swatch book: pick one and the chart, legend and rows recolor in place.
+private struct PalettePicker: View {
+    @Binding var palette: ChartPalette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Chart Colors").font(.headline)
+            ForEach(ChartPalette.allCases) { p in
+                Button { palette = p } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 0) {
+                            ForEach(p.colors.indices.dropLast(), id: \.self) { p.colors[$0] }
+                        }
+                        .frame(width: 220, height: 30)
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(p == palette ? Color.accentColor : .black.opacity(0.1), lineWidth: p == palette ? 2 : 0.5)
+                        }
+                        HStack {
+                            Text(p.title)
+                            Spacer()
+                            if p == palette { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                        }
+                        .font(.callout)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(p.title)
+                .accessibilityAddTraits(p == palette ? .isSelected : [])
+            }
+        }
+        .padding(16)
+    }
+}
+
+/// The receipt's dashed rule above the total.
+private struct Dashes: Shape {
+    func path(in r: CGRect) -> Path {
+        Path { $0.move(to: CGPoint(x: r.minX, y: r.midY)); $0.addLine(to: CGPoint(x: r.maxX, y: r.midY)) }
+    }
+}

@@ -6,9 +6,43 @@ import SwiftUI
 // Colors measured from design/mocks/fis-warm-paper-vivid.png.
 enum Theme {
     static let paper = Color.dynamic(light: 0xFCF7F3, dark: 0x424249) // panel
-    static let card = Color.dynamic(light: 0xFBF4EB, dark: 0x64605F)  // receipt card in the details window
+    static let card = Color.dynamic(light: 0xFBF4EB, dark: 0x3D3A37)  // receipt card: warm paper; dark, a lift off the panel
+    static let rail = Color.dynamic(light: 0xE6E3DE, dark: 0x1B1B1D)  // details window frame, behind the archive
+    static let panel = Color.dynamic(light: 0xF7F6F4, dark: 0x2B2B2E) // the rounded content panel the archive wraps
     static let brand = Color.dynamic(light: 0x1C00CA, dark: 0x8C9BFF) // the icon's cobalt, lifted for dark paper
-    static let vivid: [Color] = [0x4A80E6, 0xF98568, 0xECB040, 0x2DB5B2].map { Color(hex: $0) }
+    /// The Reader's categories, in the fixed order the chart and every palette use.
+    static let categories = ["Subscriptions", "Shopping", "Food", "Transport", "Bills", "Travel", "Other"]
+    static func color(of category: String, in palette: ChartPalette) -> Color {
+        palette.colors[categories.firstIndex(of: category) ?? categories.count - 1]
+    }
+}
+
+/// Chart colors the user picks in the details window. Each was checked with the dataviz validator in both
+/// modes (lightness band, chroma, colorblind and normal-vision separation of ring neighbours, last touching first),
+/// so a mood never costs telling two categories apart. Other is the same quiet gray everywhere.
+enum ChartPalette: String, CaseIterable, Identifiable {
+    case vivid, pastel, ocean, bath, earth
+    static let key = "chartPalette"
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+
+    /// One color per category (Theme.categories order), light and dark.
+    var colors: [Color] {
+        let pairs: [(UInt32, UInt32)] = switch self {
+        case .vivid: [(0x0A7AFF, 0x3D8EFF), (0xFF8A00, 0xEB7000), (0x00B2A9, 0x00B2A9), (0xA855F7, 0xB77CFA),
+                      (0xFF2D6F, 0xFF4D85), (0xE6A100, 0xC98800)]
+        // Dark: same hues and lightness order, pushed up the dark band with ~1.2–1.4× chroma (muted read dull there).
+        case .pastel: [(0x666DB4, 0x5255B6), (0xB96C49, 0xB95117), (0x4BCACA, 0x05B3B4), (0xC17299, 0xBF558D),
+                       (0xB19A43, 0xA68A00), (0x70ADEA, 0x3F9AED)]
+        case .ocean: [(0x5073B5, 0x4070CE), (0xBB9643, 0xB48705), (0x1AA0B9, 0x0796AE), (0xB3A8F6, 0x9D89F5),
+                      (0x47BEAA, 0x06AF99), (0xBC685B, 0xC85243)]
+        case .bath: [(0x9481CB, 0x8567CC), (0xD58366, 0xD2643B), (0x41BEB1, 0x00AC9F), (0xA5612E, 0x974C00),
+                     (0xD9AC5E, 0xCD9206), (0x66924C, 0x488416)]
+        case .earth: [(0x915B00, 0x996000), (0xE28B6C, 0xE07148), (0x86323E, 0xA22F44), (0x6E8935, 0x6A8B00),
+                      (0x59CFB3, 0x08B798), (0x6095D7, 0x428AE1)]
+        }
+        return pairs.map { Color.dynamic(light: $0.0, dark: $0.1) } + [.dynamic(light: 0x9A9A9A, dark: 0x8A8A8A)]
+    }
 }
 
 extension Color {
@@ -245,9 +279,7 @@ private struct Receipt: View {
                         .accessibilityHidden(true)
                     MonthMenu(month: $month, close: { showMonths(false) })
                         .padding(.top, 24) // under the chevron; the menu swells out of it
-                        .transition(reduceMotion ? .opacity : .asymmetric( // swells out of the icon, fades away in place
-                            insertion: .scale(scale: 0.15, anchor: .topTrailing).combined(with: .opacity),
-                            removal: .scale(scale: 0.94, anchor: .topTrailing).combined(with: .opacity)))
+                        .transition(PaperMenu.transition(from: .topTrailing, reduceMotion: reduceMotion))
                 }
             }
         }
@@ -286,9 +318,7 @@ private struct Receipt: View {
     }
 
     private func showMonths(_ show: Bool) {
-        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : show ? .spring(duration: 0.38, bounce: 0.28) : .easeOut(duration: 0.18)) {
-            choosingMonth = show
-        }
+        withAnimation(PaperMenu.animation(opening: show, reduceMotion: reduceMotion)) { choosingMonth = show }
     }
 
     private var shareMenu: some View {
@@ -341,52 +371,79 @@ private struct Receipt: View {
 private struct MonthMenu: View {
     @Binding var month: LocalDay
     let close: () -> Void
+
+    private let months = (0..<12).map { LocalDay(Calendar.current.date(byAdding: .month, value: -$0, to: Date())!) }
+
+    var body: some View {
+        PaperMenu(label: "Months", titles: months.map { $0.date.formatted(.dateTime.month(.wide).year()) },
+                  selected: months.firstIndex { $0.monthStart == month.monthStart }, width: 180,
+                  pick: { month = months[$0] }, close: close)
+    }
+}
+
+/// The app's own dropdown, on receipt paper: the panel's months and the details window's stores.
+/// Hover or ↑↓ lights a row, ⏎ or a click picks it, Escape closes.
+struct PaperMenu: View {
+    let label: String
+    let titles: [String]
+    let selected: Int?
+    let width: CGFloat
+    let pick: (Int) -> Void
+    let close: () -> Void
     @State private var lit: Int?
     @State private var shown = false
     @FocusState private var focused: Bool
     @Namespace private var highlight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let months = (0..<12).map { LocalDay(Calendar.current.date(byAdding: .month, value: -$0, to: Date())!) }
+    /// Swells out of its button (at `anchor`), fades away in place.
+    static func transition(from anchor: UnitPoint, reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(insertion: .scale(scale: 0.15, anchor: anchor).combined(with: .opacity),
+                                              removal: .scale(scale: 0.94, anchor: anchor).combined(with: .opacity))
+    }
+
+    static func animation(opening: Bool, reduceMotion: Bool) -> Animation {
+        reduceMotion ? .easeOut(duration: 0.12) : opening ? .spring(duration: 0.38, bounce: 0.28) : .easeOut(duration: 0.18)
+    }
 
     var body: some View {
         let list = VStack(spacing: 0) {
-            ForEach(months.indices, id: \.self) { item($0) }
+            ForEach(titles.indices, id: \.self) { item($0) }
         }
         .padding(5)
         .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: lit)
 
-        ViewThatFits(in: .vertical) {
-            list
-            ScrollView { list }.scrollIndicators(.never)
+        ScrollViewReader { scroll in
+            ViewThatFits(in: .vertical) {
+                list
+                ScrollView { list }.scrollIndicators(.never)
+            }
+            .frame(width: width)
+            .background(Theme.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.black.opacity(0.08), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.16), radius: 18, y: 8)
+            .focusable()
+            .focusEffectDisabled()
+            .focused($focused)
+            .onKeyPress(.downArrow) { move(1, scroll) }
+            .onKeyPress(.upArrow) { move(-1, scroll) }
+            .onKeyPress(.return) { lit.map(choose); return .handled }
+            .onKeyPress(.escape) { close(); return .handled }
         }
-        .frame(width: 180)
-        .background(Theme.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.black.opacity(0.08), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.16), radius: 18, y: 8)
-        .focusable()
-        .focusEffectDisabled()
-        .focused($focused)
-        .onKeyPress(.downArrow) { move(1) }
-        .onKeyPress(.upArrow) { move(-1) }
-        .onKeyPress(.return) { lit.map { pick(months[$0]) }; return .handled }
-        .onKeyPress(.escape) { close(); return .handled }
         .onAppear {
-            lit = months.firstIndex { $0.monthStart == month.monthStart }
+            lit = selected
             focused = true
             shown = true
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Months")
+        .accessibilityLabel(label)
     }
 
     private func item(_ i: Int) -> some View {
-        let m = months[i]
-        let selected = m.monthStart == month.monthStart
-        return Button { pick(m) } label: {
+        Button { choose(i) } label: {
             HStack(spacing: 6) {
-                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).opacity(selected ? 1 : 0)
-                Text(m.date, format: .dateTime.month(.wide).year())
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).opacity(i == selected ? 1 : 0)
+                Text(titles[i]).lineLimit(1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8)
@@ -405,22 +462,25 @@ private struct MonthMenu: View {
         .opacity(shown ? 1 : 0)
         .offset(y: shown || reduceMotion ? 0 : -8)
         .animation(reduceMotion ? nil : .smooth(duration: 0.3).delay(0.04 + Double(i) * 0.016), value: shown)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel(titles[i])
+        .accessibilityAddTraits(i == selected ? .isSelected : [])
     }
 
-    private func move(_ step: Int) -> KeyPress.Result {
-        lit = min(max((lit ?? -1) + step, 0), months.count - 1)
+    private func move(_ step: Int, _ scroll: ScrollViewProxy) -> KeyPress.Result {
+        let next = min(max((lit ?? -1) + step, 0), titles.count - 1)
+        lit = next
+        scroll.scrollTo(next)
         return .handled
     }
 
-    private func pick(_ m: LocalDay) {
-        month = m
+    private func choose(_ i: Int) {
+        pick(i)
         close()
     }
 }
 
 /// Turns the refresh arrow while a scan runs; stops the moment the scan ends.
-private struct Spin: ViewModifier {
+struct Spin: ViewModifier {
     let active: Bool
     func body(content: Content) -> some View {
         if #available(macOS 15, *) {
