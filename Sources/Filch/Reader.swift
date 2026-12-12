@@ -68,7 +68,7 @@ private struct Proposal {
     var date: String
     @Guide(description: "Order or invoice number, or empty")
     var orderID: String
-    @Guide(description: "Spending category", .anyOf(["Subscriptions", "Shopping", "Food", "Transport", "Bills", "Travel", "Other"]))
+    @Guide(description: "Spending category. Games: a video game or anything bought inside one, such as coins, gems, tickets or a pass.", .anyOf(CategoryRules.builtIn))
     var category: String
 }
 

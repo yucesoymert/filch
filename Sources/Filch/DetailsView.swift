@@ -4,7 +4,8 @@ import SwiftData
 import SwiftUI
 
 /// The details window (design/mocks/fis-warm-paper-vivid.png): the archive of months on the left, the chosen
-/// month's categories and payments on the right. ponytail: read-only; editing, search and review come in phase 3.
+/// month's categories and payments on the right. A payment's category can be changed here,
+/// for its whole store. ponytail: other edits, search and review come in phase 3.
 struct DetailsView: View {
     @Query(sort: [SortDescriptor(\LedgerEntry.day, order: .reverse), SortDescriptor(\LedgerEntry.createdAt, order: .reverse)])
     private var all: [LedgerEntry]
@@ -192,17 +193,17 @@ struct Slice: Equatable {
     let name: String
     let value: Decimal
 
-    /// Per category in the palette's order. Unknown or missing categories count as Other; payments still
+    /// Per category in chart order. Unknown or missing categories count as Other; payments still
     /// waiting for a rate are left out, and so is a category whose refunds cancel it out.
-    static func of(_ entries: [LedgerEntry]) -> [Slice] {
-        let sums = Dictionary(grouping: entries, by: category)
+    static func of(_ entries: [LedgerEntry], rules: CategoryRules = CategoryRules()) -> [Slice] {
+        let sums = Dictionary(grouping: entries) { category($0, rules: rules) }
             .mapValues { $0.compactMap(\.signedTRY).reduce(0, +) }
-        return Theme.categories.compactMap { c in sums[c].flatMap { $0 > 0 ? Slice(name: c, value: $0) : nil } }
+        return rules.categories.compactMap { c in sums[c].flatMap { $0 > 0 ? Slice(name: c, value: $0) : nil } }
     }
 
-    /// The entry's category as charted: unknown or missing → Other.
-    static func category(_ e: LedgerEntry) -> String {
-        e.category.flatMap { Theme.categories.contains($0) ? $0 : nil } ?? "Other"
+    /// The entry's category as charted: the user's choice for the store, else the reader's. Unknown or missing → Other.
+    static func category(_ e: LedgerEntry, rules: CategoryRules = CategoryRules()) -> String {
+        (rules[e.merchant] ?? e.category).flatMap { rules.categories.contains($0) ? $0 : nil } ?? "Other"
     }
 
     /// The slice under a point on the ring, as a fraction of a turn clockwise from 12 o'clock (how Charts draws it).
@@ -229,10 +230,13 @@ private struct MonthDetail: View {
     @EnvironmentObject private var sync: Sync
     @State private var hovered: String?
     @State private var hoveredRow: PersistentIdentifier?
+    @State private var naming: String? // the store getting a new category, while its name is typed
+    @State private var newCategory = ""
     @State private var choosingPalette = false
     @State private var choosingStore = false
     @State private var storeLit = false
     @AppStorage(ChartPalette.key) private var palette = ChartPalette.vivid
+    @AppStorage(CategoryRules.key) private var rules = CategoryRules()
     @AppStorage(DarkTheme.key) private var theme = DarkTheme.dark
     @State private var refreshing = false
     @State private var files: (png: URL?, pdf: URL?) = (nil, nil)
@@ -243,7 +247,7 @@ private struct MonthDetail: View {
     private var scanning: Bool { refreshing || sync.running }
 
     var body: some View {
-        let slices = Slice.of(entries)
+        let slices = Slice.of(entries, rules: rules)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
@@ -258,9 +262,9 @@ private struct MonthDetail: View {
                         .foregroundStyle(.secondary).padding(.top, 12)
                 } else {
                     HStack(spacing: 36) {
-                        // One chart per month and store: Charts traps (EXC_BREAKPOINT in its renderer) when it animates
+                        // One chart per month, store and set of rules: Charts traps (EXC_BREAKPOINT in its renderer) when it animates
                         // one set of slices into another, so they cross-fade instead of morphing.
-                        donut(slices).id("\(month)|\(store ?? "")").transition(.opacity).frame(width: 180, height: 180)
+                        donut(slices).id("\(month)|\(store ?? "")|\(rules.rawValue)").transition(.opacity).frame(width: 180, height: 180)
                         legend(slices)
                     }
                     .padding(.top, 22)
@@ -277,12 +281,20 @@ private struct MonthDetail: View {
             }
         }
         .onChange(of: month) { showStores(false) }
+        .alert("New Category", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } }), presenting: naming) { store in
+            TextField("Name", text: $newCategory)
+            Button("Add") { rules[store] = newCategory; newCategory = "" }
+            Button("Cancel", role: .cancel) { newCategory = "" }
+        } message: { store in
+            Text("Every \(store) payment moves there, and so will the next ones.")
+        }
         .contentMargins(.vertical, 14, for: .scrollIndicators) // the bar ends before the panel's rounded corners cut it
         .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: hovered)
         .animation(reduceMotion ? nil : .smooth(duration: 0.15), value: hoveredRow)
         .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: palette)
         .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: month) // rows, ring and totals glide between months
         .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: store)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: rules)
         .toolbar {
             ToolbarItemGroup {
                 Button { choosingPalette.toggle() } label: { Label("Colors", systemImage: "paintpalette") }
@@ -367,7 +379,7 @@ private struct MonthDetail: View {
         return Chart(slices, id: \.name) { s in
             SectorMark(angle: .value("TRY", s.double), innerRadius: .ratio(Self.ring), angularInset: 1.5)
                 .cornerRadius(4)
-                .foregroundStyle(Theme.color(of: s.name, in: palette))
+                .foregroundStyle(Theme.color(of: s.name, in: palette, rules: rules))
                 .opacity(hovered == nil || hovered == s.name ? 1 : 0.3)
         }
         .chartLegend(.hidden)
@@ -401,7 +413,7 @@ private struct MonthDetail: View {
         return Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 0) { // centered: dots sit on the text line
             ForEach(slices, id: \.name) { s in
                 GridRow {
-                    Circle().fill(Theme.color(of: s.name, in: palette)).frame(width: 9, height: 9)
+                    Circle().fill(Theme.color(of: s.name, in: palette, rules: rules)).frame(width: 9, height: 9)
                     Text(s.name).frame(maxWidth: .infinity, alignment: .leading)
                     Text(s.value, format: .currency(code: "TRY")).monospacedDigit().gridColumnAlignment(.trailing)
                     Text((s.value / sum), format: .percent.precision(.fractionLength(0)))
@@ -453,17 +465,13 @@ private struct MonthDetail: View {
 
     /// date · merchant · category · original amount (foreign only) · TRY. Fixed columns, so rows can light up.
     private func row(_ e: LedgerEntry, foreign: Bool) -> some View {
-        let category = Slice.category(e)
+        let category = Slice.category(e, rules: rules)
         return HStack(spacing: 14) {
             Text(e.localDay.date, format: .dateTime.day().month(.abbreviated))
                 .monospacedDigit().foregroundStyle(.secondary).frame(width: 54, alignment: .leading)
             Text(e.merchant).fontWeight(.medium).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 .layoutPriority(1) // the name keeps its room; other columns are fixed
-            HStack(spacing: 6) {
-                Circle().fill(Theme.color(of: category, in: palette)).frame(width: 7, height: 7)
-                Text(category)
-            }
-            .foregroundStyle(.secondary).frame(width: 104, alignment: .leading)
+            categoryMenu(e, category).frame(width: 116, alignment: .leading)
             if foreign {
                 Text(e.currency == "TRY" ? "" : e.originalAmount.formatted(.currency(code: e.currency)))
                     .foregroundStyle(.secondary).monospacedDigit().frame(width: 70, alignment: .trailing)
@@ -481,11 +489,43 @@ private struct MonthDetail: View {
         .padding(.vertical, 7)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.primary.opacity(hoveredRow == e.id ? 0.06 : 0)))
         .contentShape(Rectangle())
-        .onHover { hoveredRow = $0 ? e.id : nil }
+        .onHover { over in
+            if over { hoveredRow = e.id } else if hoveredRow == e.id { hoveredRow = nil } // the next row may report first
+        }
         .opacity(hovered == nil || hovered == category ? 1 : 0.35)
         .help(e.rate.map { "\(e.originalAmount.formatted(.currency(code: e.currency))) at TCMB \($0) of \(e.rateDay ?? "")"
             + (e.rateProvisional ? " (nearest available; updates when that day's rate is fetched)" : "") } ?? (e.tryKurus == nil ? "Waiting for an exchange rate" : "")) // TRY needs no rate
         .accessibilityElement(children: .combine)
+        .accessibilityActions {
+            ForEach(rules.categories, id: \.self) { c in Button("Move \(e.merchant) to \(c)") { rules[e.merchant] = c } }
+            Button("New category for \(e.merchant)") { naming = e.merchant }
+        }
+    }
+
+    /// The category, and a menu to change it for every payment to this store, past and future.
+    private func categoryMenu(_ e: LedgerEntry, _ category: String) -> some View {
+        Menu {
+            Section("All \(e.merchant) payments") {
+                Picker("Category", selection: Binding(get: { category }, set: { rules[e.merchant] = $0 })) {
+                    ForEach(rules.categories, id: \.self) { Text($0) }
+                }
+                .pickerStyle(.inline).labelsHidden()
+            }
+            Button("New Category…") { naming = e.merchant }
+            if rules.isOwn(e.merchant) {
+                Button("Let Filch Decide") { rules[e.merchant] = nil }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Circle().fill(Theme.color(of: category, in: palette, rules: rules)).frame(width: 7, height: 7)
+                Text(category)
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).opacity(hoveredRow == e.id ? 1 : 0)
+            }
+            .foregroundStyle(.secondary)
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help("Change the category of every \(e.merchant) payment")
     }
 }
 

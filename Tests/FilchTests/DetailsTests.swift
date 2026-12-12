@@ -25,10 +25,13 @@ import Testing
     #expect(Slice.at(fraction: 0.9, in: slices)?.name == "Other")
     #expect(Slice.at(fraction: 0.5, in: []) == nil)
     #expect([100, 150, 160, 200, 300, 900].map(DetailsView.snap) == [72, 72, 236, 236, 300, 320]) // rail or wide
+    var rules = CategoryRules()
+    rules["Shop"] = "Pets" // the user's own category takes every payment to the store
+    #expect(Slice.of([entry("Food", 30_00), entry(nil, 10_00)], rules: rules) == [Slice(name: "Pets", value: 40)])
     let tr = Locale(identifier: "tr_TR")
     #expect([shortLira(640.4, locale: tr), shortLira(1031.5, locale: tr), shortLira(12648.3, locale: tr)]
             == ["₺640", "₺1k", "₺12,6k"])
-    #expect(ChartPalette.allCases.allSatisfy { $0.colors.count == Theme.categories.count }) // a color per category
+    #expect(ChartPalette.allCases.allSatisfy { $0.colors.count == CategoryRules.builtIn.count }) // a color per category
 }
 
 @MainActor @Test func storeFilterFindsStoresOnSharedReceipts() {
