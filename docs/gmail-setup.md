@@ -28,15 +28,20 @@ Filch works without Gmail too: manual entries and local receipt files don't need
 
 In *Testing* mode Google expires the sign-in after 7 days, and Filch asks you to connect again. To stop that, move
 the app to production: *Branding* needs an **Application home page** and an **Application privacy policy link**
-before *Audience → Publish app* turns on. You can use this repository's URL and the "What Filch does with access"
-section below.
-<!-- ponytail: the production path isn't verified yet (needs the public repo for the links); Testing is. -->
+before *Audience → Publish app* turns on. You can use this repository's:
+
+- Home page: `https://github.com/yucesoymert/filch`
+- Privacy policy: `https://github.com/yucesoymert/filch/blob/main/docs/privacy.md`
+
+Then connect once more in Filch, so the new sign-in isn't a 7-day one.
+<!-- ponytail: the production path isn't verified yet (the links exist now; nobody has pressed Publish); Testing is. -->
 
 ## What Filch does with access
 
 - Scope: `gmail.readonly`. Filch can't send, delete, archive or label mail.
-- It searches for likely receipts only and keeps the fields the ledger needs: date, merchant, amount, currency,
-  category and a link back to the message. Message bodies and attachments are discarded after parsing.
+- It searches for likely receipts only and keeps the fields the ledger needs, such as date, merchant and amount.
+  Mail text is dropped after reading, and attachments aren't opened. The [privacy policy](privacy.md) lists
+  everything Filch keeps, and where.
 - The client JSON and your refresh token are stored in the macOS Keychain.
 - *Settings → Gmail → Disconnect* revokes Filch's access and deletes the stored credentials. Deleting imported
   entries is a separate action.
