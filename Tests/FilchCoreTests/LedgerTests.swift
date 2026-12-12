@@ -1,0 +1,115 @@
+import Foundation
+import SwiftData
+import Testing
+@testable import FilchCore
+
+@MainActor
+private func makeImporter(fetch: @escaping (LocalDay) async throws -> Data? = { d in
+    d.day == 27 ? bulletin("27.11.2026") : nil // only Friday 27 Nov 2026 has a bulletin
+}) throws -> (LedgerStore, Importer) {
+    let store = try LedgerStore(inMemory: true)
+    return (store, Importer(store: store, rates: RateBook(fetch: fetch),
+                            today: { LocalDay(year: 2026, month: 12, day: 11) }))
+}
+
+private let november = LocalDay(year: 2026, month: 11, day: 1)
+
+@MainActor @Test func sameMailScannedTwiceIsOneEntry() async throws {
+    let (store, importer) = try makeImporter()
+    var loads = 0
+    for _ in 0..<2 {
+        _ = try await importer.importMessage(account: "a@x", id: "m1") { loads += 1; return mail("m1") }
+    }
+    #expect(try store.entries(in: november).count == 1)
+    #expect(loads == 1) // the rescan never downloads the body again
+}
+
+@MainActor @Test func samePriceSameDayDifferentMailsStaySeparate() async throws {
+    let (store, importer) = try makeImporter()
+    #expect(try await importer.importMessage(account: "a@x", id: "m1") { mail("m1") } == .added)
+    #expect(try await importer.importMessage(account: "a@x", id: "m2") { mail("m2") } == .added)
+    #expect(try store.entries(in: november).count == 2)
+}
+
+@MainActor @Test func foreignCurrencyUsesPaymentDayRateAndIsAuditable() async throws {
+    let (store, importer) = try makeImporter()
+    _ = try await importer.importMessage(account: "a@x", id: "m1") { mail("m1") }
+    let entry = try #require(try store.entries(in: november).first)
+    #expect(entry.originalAmount == Decimal(string: "9.99") && entry.currency == "USD")
+    #expect(entry.rate == "51.1107" && entry.rateDay == "2026-11-27")
+    #expect(entry.tryKurus == 51060)          // 9.99 × 51.1107 = 510.595893 → ₺510.60
+    #expect(entry.signedTRY == Decimal(string: "510.6"))
+    #expect(!entry.rateProvisional && !entry.dayFromMessage)
+}
+
+@MainActor @Test func weekendPaymentUsesFridayBulletin() async throws {
+    let (store, importer) = try makeImporter()
+    _ = try await importer.importMessage(account: "a@x", id: "m1") { mail("m1", text: appleReceiptEN(day: "28 Nov 2026")) }
+    let entry = try #require(try store.entries(in: november).first)
+    #expect(entry.day == "2026-11-28" && entry.rateDay == "2026-11-27")
+}
+
+@MainActor @Test func rateFailureSavesEntryWithRatePending() async throws {
+    let (store, importer) = try makeImporter(fetch: { _ in throw URLError(.notConnectedToInternet) })
+    _ = try await importer.importMessage(account: "a@x", id: "m1") { mail("m1") }
+    let entry = try #require(try store.entries(in: november).first)
+    #expect(entry.tryKurus == nil && entry.rate == nil && entry.signedTRY == nil)
+}
+
+@MainActor @Test func tryRefundIsNegativeAndNonReceiptsAreRemembered() async throws {
+    let (store, importer) = try makeImporter()
+    _ = try await importer.importMessage(account: "a@x", id: "r1") {
+        mail("r1", subject: "Your refund from Apple", text: appleReceiptEN(total: "₺200,00"))
+    }
+    #expect(try store.entries(in: november).first?.signedTRY == -200)
+    let promo = { mail("p1", subject: "New in Apple Arcade") }
+    #expect(try await importer.importMessage(account: "a@x", id: "p1", load: promo) == .unparsed)
+    #expect(try await importer.importMessage(account: "a@x", id: "p1", load: promo) == .duplicate)
+    // A newer parser gets another go at mails an older one couldn't read.
+    try store.context.fetch(FetchDescriptor<MailSource>()).forEach { $0.parserVersion = 0 }
+    #expect(try await importer.importMessage(account: "a@x", id: "p1", load: promo) == .unparsed)
+    #expect(try store.context.fetchCount(FetchDescriptor<MailSource>()) == 2)
+}
+
+@MainActor @Test func aReaderThatCantReadNowLeavesTheMailForNextTime() async throws {
+    struct Down: Error {}
+    let store = try LedgerStore(inMemory: true)
+    let rates = RateBook { _ in nil }
+    let down = Importer(store: store, rates: rates, read: { _ in throw Down() })
+    await #expect(throws: Down.self) { try await down.importMessage(account: "a@x", id: "m1") { mail("m1") } }
+    #expect(try !store.isProcessed("a@x|m1"))
+    let up = Importer(store: store, rates: rates)
+    #expect(try await up.importMessage(account: "a@x", id: "m1") { mail("m1", text: appleReceiptEN(total: "₺49,99")) } == .added)
+}
+
+@MainActor @Test func pendingRatesAreFilledInOnALaterTry() async throws {
+    var online = false
+    let (store, importer) = try makeImporter { d in
+        guard online else { throw URLError(.notConnectedToInternet) }
+        return d.day == 27 ? bulletin("27.11.2026") : nil
+    }
+    _ = try await importer.importMessage(account: "a@x", id: "u1") { mail("u1", text: appleReceiptEN(total: "$10.00")) }
+    #expect(try store.entries(in: november).first?.tryKurus == nil)
+    #expect(try await importer.resolveRates() == 0) // still offline: stays pending
+    online = true
+    #expect(try await importer.resolveRates() == 1)
+    let entry = try #require(try store.entries(in: november).first)
+    #expect(entry.tryKurus != nil && entry.rate != nil && entry.rateDay == "2026-11-27")
+}
+
+@MainActor @Test func offlineBorrowsTheNearestKnownRateUntilTheRealOneLoads() async throws {
+    var online = true
+    let (store, importer) = try makeImporter { d in
+        guard online else { throw URLError(.notConnectedToInternet) }
+        return [26, 27].contains(d.day) ? bulletin("\(d.day).11.2026") : nil
+    }
+    _ = try await importer.importMessage(account: "a@x", id: "a") { mail("a", text: appleReceiptEN(day: "27 Nov 2026", total: "$10.00")) }
+    online = false
+    _ = try await importer.importMessage(account: "a@x", id: "b") { mail("b", text: appleReceiptEN(day: "26 Nov 2026", total: "$20.00")) }
+    var b = try #require(try store.entries(in: november).first { $0.sourceKey == "a@x|b" })
+    #expect(b.rateDay == "2026-11-27" && b.rateProvisional && b.tryKurus == 102_221) // 20 × 51.1107, borrowed
+    online = true
+    try await importer.resolveRates()
+    b = try #require(try store.entries(in: november).first { $0.sourceKey == "a@x|b" })
+    #expect(b.rateDay == "2026-11-26" && !b.rateProvisional)
+}

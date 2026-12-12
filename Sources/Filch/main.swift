@@ -1,0 +1,168 @@
+import AppKit
+import FilchCore
+import SwiftUI
+
+// Menu bar app, no Dock icon. AppKit owns the status item and windows; SwiftUI draws their contents.
+// A borderless panel (not MenuBarExtra / NSPopover) because the receipt's own shape is the window edge:
+// rounded top with a pointer, zigzag bottom.
+
+final class ReceiptPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override func cancelOperation(_ sender: Any?) { orderOut(nil) } // Escape
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private var panel: ReceiptPanel!
+    private var panelContent: NSHostingController<AnyView>!
+    private var outsideClick: Any?
+    private var windows: [String: NSWindow] = [:]
+    let gmail = GmailConnection()
+    private var store: LedgerStore!
+    private var sync: Sync!
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        do {
+            store = try LedgerStore()
+        } catch {
+            // Never recreate the store on failure: that would silently drop the user's ledger.
+            let alert = NSAlert()
+            alert.messageText = "Filch couldn't open its ledger"
+            alert.informativeText = "\(error.localizedDescription)\n\nYour data in ~/Library/Application Support/Filch was left untouched."
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
+        sync = Sync(store: store, gmail: gmail)
+        Task { // this month, then last month (receipts that arrive late). ponytail: scheduled sync is phase 3
+            let now = LocalDay(Date())
+            await sync.importMonth(now)
+            await sync.importMonth(now.monthStart.adding(days: -1))
+        }
+
+        statusItem.button?.image = MenuBarIcon.image
+        statusItem.button?.setAccessibilityLabel("Filch")
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(togglePanel)
+
+        panel = ReceiptPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                             backing: .buffered, defer: true)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panelContent = NSHostingController(rootView: AnyView(PanelView(
+            openDetails: { [weak self] in self?.show("details") },
+            openSettings: { [weak self] in self?.show("settings") }
+        ).environmentObject(gmail).environmentObject(sync).modelContainer(store.container)))
+        panelContent.sizingOptions = []
+        panel.contentViewController = panelContent
+        NotificationCenter.default.addObserver(forName: .panelResized, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if self?.panel.isVisible == true { self?.fitPanel() } }
+        }
+    }
+
+    @objc private func togglePanel() {
+        panel.isVisible ? closePanel() : openPanel()
+    }
+
+    private func openPanel() {
+        guard let x = fitPanel() else { return }
+        NotificationCenter.default.post(name: .panelPointer, object: x)
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(nil) // no focus ring on open; Tab still reaches every control
+        panel.invalidateShadow()
+        // Clicks in other apps close it. Our own menus/share sheet don't, so sharing from the panel works.
+        outsideClick = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.closePanel()
+        }
+    }
+
+    /// Sizes the panel to its content, centered under the icon with its top edge just below it, inside the
+    /// icon's screen. Returns the icon's x inside the panel, for the pointer.
+    @discardableResult private func fitPanel() -> CGFloat? {
+        guard let button = statusItem.button, let buttonWindow = button.window else { return nil }
+        let anchor = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        let size = panelContent.sizeThatFits(in: CGSize(width: 340, height: 10_000))
+        let screen = buttonWindow.screen?.visibleFrame ?? .zero
+        var x = anchor.midX - size.width / 2
+        x = min(max(x, screen.minX + 8), screen.maxX - size.width - 8)
+        panel.setFrame(NSRect(x: x, y: anchor.minY - size.height - 4, width: size.width, height: size.height),
+                       display: true)
+        panel.invalidateShadow()
+        return anchor.midX - x
+    }
+
+    private func closePanel() {
+        panel.orderOut(nil)
+        if let outsideClick { NSEvent.removeMonitor(outsideClick) }
+        outsideClick = nil
+    }
+
+    func show(_ id: String) {
+        closePanel()
+        let window = windows[id] ?? makeWindow(id)
+        windows[id] = window
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func makeWindow(_ id: String) -> NSWindow {
+        let root: AnyView = id == "settings"
+            ? AnyView(SettingsView().environmentObject(gmail).environmentObject(sync))
+            : AnyView(DetailsView().modelContainer(store.container))
+        let window = NSWindow(contentViewController: NSHostingController(rootView: root))
+        window.title = id == "settings" ? "Filch Settings" : "Filch"
+        window.styleMask.remove(id == "settings" ? .resizable : [])
+        window.isReleasedWhenClosed = false
+        window.center()
+        return window
+    }
+}
+
+extension Notification.Name {
+    /// Posted with the pointer's x offset inside the panel, so the receipt's tip sits under the icon.
+    static let panelPointer = Notification.Name("FilchPanelPointer")
+    static let panelResized = Notification.Name("FilchPanelResized")
+}
+
+/// Monochrome template of the app icon (design/icons/receipt-mask-icon-square.svg), drawn from its geometry.
+enum MenuBarIcon {
+    static let image: NSImage = {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+            // SVG receipt body spans x 263…925, y 199…1039.5; scale it to 16 pt tall, centered.
+            let s: CGFloat = 16 / 840, ox = (18 - 662 * s) / 2, oy: CGFloat = 1
+            func p(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: ox + (x - 263) * s, y: oy + (y - 199) * s) }
+            let body = NSBezierPath()
+            body.move(to: p(263, 1033))
+            body.appendArc(from: p(263, 199), to: p(925, 199), radius: 78 * s)
+            body.appendArc(from: p(925, 199), to: p(925, 1033), radius: 78 * s)
+            for (x, y) in [(925.0, 1033.0), (838.5, 971), (756.5, 1035), (675.5, 971), (594, 1035),
+                           (512.5, 971), (431.5, 1035), (349.5, 971), (263, 1033)] { body.line(to: p(x, y)) }
+            body.close()
+            NSColor.black.setFill()
+            body.fill()
+            NSGraphicsContext.current?.compositingOperation = .destinationOut
+            for (x, y, w, h, r) in [(344.0, 436.5, 240.0, 58.0, 29.0), (604, 436.5, 240, 58, 29), (474, 592.5, 240, 102, 37)] {
+                NSBezierPath(roundedRect: NSRect(origin: p(x, y), size: NSSize(width: w * s, height: h * s)),
+                             xRadius: r * s, yRadius: r * s).fill()
+            }
+            for cx in [263.0, 925] {
+                let c = p(cx, 840), r = 30 * s
+                NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)).fill()
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
+}
+
+MainActor.assumeIsolated { // top-level code runs on the main thread
+    let delegate = AppDelegate()
+    NSApplication.shared.delegate = delegate
+    NSApplication.shared.setActivationPolicy(.accessory)
+    NSApplication.shared.run()
+}
