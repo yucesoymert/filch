@@ -9,8 +9,8 @@ in your Mac's menu bar, one click away.</p>
 > **Heads up: early days.** It works on my Mac and reads real receipts, but there's nothing to download yet.
 > If you're comfortable building from source, come along. The [plan](docs/plan.md) shows where it's headed.
 
-![What Filch is aiming to look like, light and dark](design/mocks/fis-warm-paper-vivid.png)
-<sub>The design Filch is growing into (amounts blurred).</sub>
+![The Filch panel in its light, Dark and Midnight looks: the month's total, the latest payments and the last Gmail scan](docs/screenshots/panel.png)
+<sub>The menu bar panel: light, Dark and Midnight. Every payment in these screenshots is made up.</sub>
 
 ## Why
 
@@ -24,19 +24,40 @@ this month, and on what?"
 ## What it does
 
 - **Lives in the menu bar.** Click the icon to see this month's total, your latest payments (date, who you
-  paid, how much) and when Gmail was last checked. Flip back through earlier months anytime.
+  paid, how much) and when Gmail was last checked. Flip back through earlier months anytime, and watch the
+  total count its way there.
+- **Shows where it went.** Details (⇧⌘D) opens the whole month: a chart by category, every payment on one long
+  receipt, and a filter for a single store. All your months wait in the sidebar; fold it away with ⌃⌘S.
 - **Reads your receipts for you.** Apple's on-device model reads each receipt mail and pulls out who got paid
   and how much. Filch only trusts a total that appears in the mail exactly as read, so it won't make numbers up.
   App Store receipts show the app you paid for, not just "Apple".
 - **Speaks your currency.** Paid in dollars? Each payment is converted at the official TCMB rate of the day
-  you paid, and that rate is saved, so last month's total never shifts. Click the big number to swap
-  currencies (TRY ↔ USD, EUR, GBP and more; pick your pair in Settings).
+  you paid, and that rate is saved, so last month's total never shifts. Pick a main and a second currency
+  (TRY, USD, EUR, GBP and more), and click the big number to swap them.
 - **Works in the background.** Opening a month you've never looked at starts one quiet scan. Close the panel
   and it keeps going, and the totals count up as receipts land.
+- **Dresses for the dark.** Light mode is warm receipt paper. Dark mode comes in two themes: Dark, macOS's own
+  gray, and Midnight, a violet navy. The chart has five palettes of its own.
 - **Shares nicely.** Export a month as a PNG or PDF. Email addresses, card digits and invoice numbers stay out.
 
 **Coming next:** adding a payment by hand, automatic background sync, linking refunds to their purchases,
 and a review list for receipts Filch wasn't sure about.
+
+## A closer look
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/details-midnight.png">
+  <img src="docs/screenshots/details-light.png" alt="The details window: months in the sidebar, a category chart, and the month's payments on a receipt">
+</picture>
+<sub>Details: the month by category, then payment by payment. Paid in dollars? The original amount sits next to the lira.</sub>
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-dark.png">
+  <img src="docs/screenshots/settings-light.png" width="480" alt="Settings: dark mode theme, main and second currency, and the Gmail connection">
+</picture><br>
+<sub>Settings (⌘,): theme, currencies and your Gmail connection.</sub>
+</p>
 
 ## Your mail stays yours
 
@@ -58,12 +79,12 @@ swift test                              # receipt checks, dedup, TCMB rates, rou
 ./build-app.sh && open build/Filch.app  # signed with your Apple Development cert if you have one
 ```
 
-Then open Settings, connect Gmail with your own client, and watch this month fill in.
+Then open Settings from the gear in the panel, connect Gmail with your own client, and watch this month fill in.
 
 | Folder | What's inside |
 |---|---|
 | `Sources/FilchCore` | The brains, no UI: receipt checks, the SwiftData ledger, dedup, TCMB rates |
-| `Sources/Filch` | The app: menu bar panel, settings, Gmail sign-in, on-device reading, export |
+| `Sources/Filch` | The app: menu bar panel, details window, settings, Gmail sign-in, on-device reading, export |
 | [docs/](docs) | [Gmail setup](docs/gmail-setup.md), and the [plan](docs/plan.md) ([Türkçe](docs/plan.tr.md)) |
 | [design/](design) | UI mocks and the app icon (SVG master) |
 
