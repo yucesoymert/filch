@@ -11,6 +11,8 @@ struct DetailsView: View {
     @State private var month: LocalDay? = LocalDay(Date()).monthStart
     @State private var store: String? // nil = every store
     @AppStorage("archiveWidth") private var archiveWidth = 240.0
+    @AppStorage("archiveWideWidth") private var lastWide = 240.0 // where the sidebar button opens it back to
+    @AppStorage(DarkTheme.key) private var theme = DarkTheme.dark
     @State private var dragStart: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -31,6 +33,7 @@ struct DetailsView: View {
         return HStack(spacing: 0) {
             Archive(byMonth: shown, selection: $month, compact: width == Self.rail)
                 .frame(width: width)
+                .clipped() // months scroll away below the title bar, not over the window buttons
                 .overlay(alignment: .trailing) { resizeHandle(width) }
             Group {
                 if let month {
@@ -41,12 +44,19 @@ struct DetailsView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.panel)
+            .background(theme.panel)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous)) // the archive wraps around it
             .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
             .padding([.top, .bottom, .trailing], 8)
         }
-        .background(Theme.rail)
+        .background(theme.rail)
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button(action: toggleArchive) { Label("Toggle Sidebar", systemImage: "sidebar.left") }
+                    .keyboardShortcut("s", modifiers: [.command, .control]) // macOS's own sidebar shortcut
+                    .help("Toggle sidebar (⌃⌘S)")
+            }
+        }
         .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: width)
         .frame(minWidth: 900, minHeight: 560)
     }
@@ -65,6 +75,17 @@ extension DetailsView {
     static func filter(_ entries: [LedgerEntry], store: String?) -> [LedgerEntry] {
         guard let store else { return entries }
         return entries.filter { stores(of: $0).contains(store) }
+    }
+
+    /// Reads the stored width itself: the window's toolbar keeps an old closure, so a captured width goes stale.
+    fileprivate func toggleArchive() {
+        let width = Self.snap(archiveWidth)
+        if width == Self.rail {
+            archiveWidth = lastWide
+        } else {
+            lastWide = width
+            archiveWidth = Self.rail
+        }
     }
 
     /// The archive's right edge: drag to resize the wide archive, or below halfway to fold it into the rail.
@@ -125,7 +146,7 @@ private struct Archive: View {
             HStack(spacing: 10) {
                 Text(m.date, format: .dateTime.month(.abbreviated))
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(selected ? Theme.paper : .primary)
+                    .foregroundStyle(selected ? Theme.onBrand : .primary)
                     .frame(width: 40, height: 40)
                     .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(selected ? Theme.brand : .primary.opacity(hovered == m ? 0.1 : 0.06)))
@@ -212,6 +233,7 @@ private struct MonthDetail: View {
     @State private var choosingStore = false
     @State private var storeLit = false
     @AppStorage(ChartPalette.key) private var palette = ChartPalette.vivid
+    @AppStorage(DarkTheme.key) private var theme = DarkTheme.dark
     @State private var refreshing = false
     @State private var files: (png: URL?, pdf: URL?) = (nil, nil)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -303,7 +325,7 @@ private struct MonthDetail: View {
                     .rotationEffect(.degrees(choosingStore ? 180 : 0))
             }
             .font(.callout.weight(.medium))
-            .foregroundStyle(store == nil ? .primary : Theme.paper)
+            .foregroundStyle(store == nil ? .primary : Theme.onBrand)
             .padding(.horizontal, 12).frame(height: 28)
             .background(Capsule().fill(store == nil ? .primary.opacity(storeLit || choosingStore ? 0.1 : 0.06) : Theme.brand))
             .contentShape(Capsule())
@@ -425,8 +447,8 @@ private struct MonthDetail: View {
         .padding(.horizontal, 12)
         .padding(.top, 16 + ReceiptShape.pointer)
         .padding(.bottom, 16 + ReceiptShape.tooth)
-        .background(ReceiptShape(pointerX: 90).fill(Theme.card).shadow(color: .black.opacity(0.12), radius: 14, y: 6))
-        .overlay(ReceiptShape(pointerX: 90).stroke(.black.opacity(0.08), lineWidth: 0.5))
+        .background(ReceiptShape(pointerX: 90).fill(theme.card).shadow(color: .black.opacity(0.12), radius: 14, y: 6))
+        .overlay(ReceiptShape(pointerX: 90).stroke(.primary.opacity(0.1), lineWidth: 0.5))
     }
 
     /// date · merchant · category · original amount (foreign only) · TRY. Fixed columns, so rows can light up.
