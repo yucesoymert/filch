@@ -2,55 +2,71 @@
 
 <h1 align="center">Filch</h1>
 
-<p align="center"><b>Your spending, as a receipt in the menu bar.</b><br>
-A macOS app that turns the payment receipts in your Gmail, plus anything you add by hand, into a local expense
-ledger, converted to TRY at the official TCMB rate of the day.</p>
+<p align="center"><b>Where did all my money go this month?</b><br>
+Filch knows. It quietly reads the receipts already sitting in your Gmail and keeps a running tally<br>
+in your Mac's menu bar, one click away.</p>
 
-> **Status: early development.** Receipts import from Gmail into a local ledger with TCMB rates, read by Apple's on-device model; the panel and PDF/PNG export read from it. More merchants and background sync are next. Nothing to download yet. See the [plan](docs/plan.md) for the roadmap.
+> **Heads up: early days.** It works on my Mac and reads real receipts, but there's nothing to download yet.
+> If you're comfortable building from source, come along. The [plan](docs/plan.md) shows where it's headed.
 
-![Filch design target, light and dark](design/mocks/fis-warm-paper-vivid.png)
-<sub>Design target (amounts blurred). The mock's working title was "Fiş".</sub>
+![What Filch is aiming to look like, light and dark](design/mocks/fis-warm-paper-vivid.png)
+<sub>The design Filch is growing into (amounts blurred).</sub>
 
-## What it will do
+## Why
 
-- **Menu bar receipt:** this month's total, the last few payments, when Gmail was last scanned, and a refresh button.
-- **Details window:** a category donut, an editable transaction list, and a month-by-month archive.
-- **Gmail import:** read-only, deduplicated. Any merchant: Apple's on-device model reads each receipt, and a total
-  is accepted only if it appears in the mail exactly as read. Refunds are tracked separately.
-- **Currency:** foreign-currency payments are converted with the TCMB indicative selling rate for the payment day.
-  Holidays and weekends fall back to the previous business day, and the rate used is always shown.
-- **Manual entries and receipt files** work offline, with or without Gmail.
-- **Export** a month as PDF or PNG. Email addresses, card digits and invoice numbers are left out by default.
+Every app store charge, every food order, every "your order is on its way" leaves a receipt in your inbox. Yet
+at the end of the month you still have no idea where it all went. Filch doesn't ask you to log anything. It
+picks those receipts up and turns them into a little receipt of its own, right next to your clock.
 
-## Privacy
+It's not a budgeting app and it doesn't touch your bank. It's a calm, honest answer to "how much did I spend
+this month, and on what?"
 
-Everything stays on your Mac. Filch has no server and no account. Gmail access goes through **your own** Google
-OAuth client ([5-minute setup](docs/gmail-setup.md)), so your mail travels only between Google and your Mac. Receipts are read on the Mac by Apple's on-device model
-(macOS 26+ with Apple Intelligence); without it Filch falls back to built-in rules for Apple receipts.
+## What it does
 
-## Build
+- **Lives in the menu bar.** Click the icon to see this month's total, your latest payments (date, who you
+  paid, how much) and when Gmail was last checked. Flip back through earlier months anytime.
+- **Reads your receipts for you.** Apple's on-device model reads each receipt mail and pulls out who got paid
+  and how much. Filch only trusts a total that appears in the mail exactly as read, so it won't make numbers up.
+  App Store receipts show the app you paid for, not just "Apple".
+- **Speaks your currency.** Paid in dollars? Each payment is converted at the official TCMB rate of the day
+  you paid, and that rate is saved, so last month's total never shifts. Click the big number to swap
+  currencies (TRY ↔ USD, EUR, GBP and more; pick your pair in Settings).
+- **Works in the background.** Opening a month you've never looked at starts one quiet scan. Close the panel
+  and it keeps going, and the totals count up as receipts land.
+- **Shares nicely.** Export a month as a PNG or PDF. Email addresses, card digits and invoice numbers stay out.
 
-Requires macOS 14+ and Xcode 16+ (Swift 6 toolchain). No Xcode project: plain SwiftPM.
+**Coming next:** adding a payment by hand, automatic background sync, linking refunds to their purchases,
+and a review list for receipts Filch wasn't sure about.
+
+## Your mail stays yours
+
+- **No server, no account.** Filch talks to Google and to the TCMB rate page, and that's it.
+- **You bring the key.** Gmail access uses your own Google OAuth client
+  ([5-minute setup](docs/gmail-setup.md)), with read-only access. Your mail goes from Google straight to your Mac.
+- **Read on your Mac.** Receipts are read by Apple's on-device model (macOS 26+ with Apple Intelligence). No mail
+  is sent to an AI service. Without the model, Filch falls back to built-in rules for Apple receipts.
+- **Only what it needs.** Filch keeps date, merchant, amount, currency and the rate it used. Mail bodies and
+  attachments are dropped right after reading. The whole ledger is a small file in
+  `~/Library/Application Support/Filch`.
+
+## Build it yourself
+
+You'll need macOS 14+ and Xcode 16+ (Swift 6 toolchain). There's no Xcode project, just SwiftPM.
 
 ```sh
-swift test                              # parsers, dedup, TCMB rates, rounding, PDF export
-./build-app.sh && open build/Filch.app  # menu bar app, signed with your Apple Development cert if present
+swift test                              # receipt checks, dedup, TCMB rates, rounding, export
+./build-app.sh && open build/Filch.app  # signed with your Apple Development cert if you have one
 ```
 
-| Target | What |
-|---|---|
-| `Sources/FilchCore` | Ledger logic, no UI: mail → receipt parsing, SwiftData ledger (versioned), dedup, TCMB rates |
-| `Sources/Filch` | The app: menu bar receipt panel, settings, Gmail sign-in with your own client, PDF/PNG export |
+Then open Settings, connect Gmail with your own client, and watch this month fill in.
 
-## Repository
-
-| Path | What |
+| Folder | What's inside |
 |---|---|
-| [docs/plan.md](docs/plan.md) · [plan.tr.md](docs/plan.tr.md) | Product and implementation plan (EN / TR) |
-| [docs/gmail-setup.md](docs/gmail-setup.md) | Connect your own Google client |
-| [design/mocks/](design/mocks) | UI explorations. `fis-warm-paper-vivid.png` is the target |
-| [design/icons/](design/icons) | App icon master (SVG) and earlier explorations |
+| `Sources/FilchCore` | The brains, no UI: receipt checks, the SwiftData ledger, dedup, TCMB rates |
+| `Sources/Filch` | The app: menu bar panel, settings, Gmail sign-in, on-device reading, export |
+| [docs/](docs) | [Gmail setup](docs/gmail-setup.md), and the [plan](docs/plan.md) ([Türkçe](docs/plan.tr.md)) |
+| [design/](design) | UI mocks and the app icon (SVG master) |
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Take it, tweak it, make it yours.
