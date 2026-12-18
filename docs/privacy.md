@@ -1,8 +1,9 @@
 # Filch privacy policy
 
-Last updated: 13 December 2026
+Last updated: 19 December 2026
 
-Filch is a free, open-source Mac app that finds payment receipts in your Gmail and adds them up. It runs entirely on
+Filch is a free, open-source Mac app that finds payment receipts in your Gmail, reads the receipts and card
+statements you add as PDFs, and adds them up. It runs entirely on
 your Mac. There is no Filch server and no Filch account, and the app has no analytics, ads or tracking. The
 developer never receives your mail, your payments or anything else about you.
 
@@ -18,6 +19,12 @@ connected and to keep accounts apart.
 Receipts are read on your Mac, by Apple's on-device model or by rules built into the app. No mail is sent to an AI
 service.
 
+## PDFs you add
+
+When you add a receipt or a card statement (a PDF), Filch reads its text on your Mac. For a statement it may also
+read the page image with Apple's on-device text recognition, only to restore letters missing from the PDF's text. The
+file is never uploaded anywhere and Filch doesn't keep a copy of it.
+
 ## What Filch keeps, and where
 
 Everything below stays on your Mac.
@@ -26,11 +33,12 @@ Everything below stays on your Mac.
 |---|---|
 | For each payment: merchant, date, amount, currency, category, order or invoice number, whether it's a refund, and the exchange rate used | `~/Library/Application Support/Filch` |
 | For each mail it has opened: your Gmail address, Gmail's ID for the message, and whether it was a receipt. This is how a mail isn't read twice | same folder |
+| For each PDF you add: a fingerprint (hash) of a receipt file, or for each statement line its date, description and amount, and which mail it matched if it was left out. This is how a PDF isn't added twice | same folder |
 | Your Google client file and the sign-in token | macOS Keychain |
 | Settings, your own categories, your Gmail address, and when and which months were scanned | the app's preferences |
 | The image and PDF of a month, prepared for the Share button | macOS's temporary folder |
 
-The text of a mail is held in memory while it's read and then dropped. Filch doesn't save mail text or open attachments.
+The text of a mail or PDF is held in memory while it's read and then dropped. Filch doesn't save mail text or open mail attachments.
 
 ## Who Filch talks to
 
