@@ -32,10 +32,22 @@ struct DetailsView: View {
         let width = Self.snap(archiveWidth)
         let shown = byMonth.mapValues { Self.filter($0, store: store) } // months stay listed, even with no match
         return HStack(spacing: 0) {
-            Archive(byMonth: shown, selection: $month, compact: width == Self.rail)
-                .frame(width: width)
-                .clipped() // months scroll away below the title bar, not over the window buttons
-                .overlay(alignment: .trailing) { resizeHandle(width) }
+            VStack(spacing: 0) {
+                Archive(byMonth: shown, selection: $month, compact: width == Self.rail)
+                Button(action: toggleArchive) {
+                    Image(systemName: "sidebar.left").font(.system(size: 15)).frame(width: 32, height: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .keyboardShortcut("s", modifiers: [.command, .control]) // macOS's own sidebar shortcut
+                .help("Toggle sidebar (⌃⌘S)")
+                .accessibilityLabel("Toggle Sidebar")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, (Self.rail - 32) / 2).padding(.bottom, 10) // the rail's center, in both widths: it never moves
+            }
+            .frame(width: width)
+            .clipped() // months scroll away below the title bar, not over the window buttons
+            .overlay(alignment: .trailing) { resizeHandle(width) }
             Group {
                 if let month {
                     MonthDetail(month: month, entries: shown[month] ?? [], whole: byMonth[month] ?? [],
@@ -51,13 +63,6 @@ struct DetailsView: View {
             .padding([.top, .bottom, .trailing], 8)
         }
         .background(theme.rail)
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button(action: toggleArchive) { Label("Toggle Sidebar", systemImage: "sidebar.left") }
-                    .keyboardShortcut("s", modifiers: [.command, .control]) // macOS's own sidebar shortcut
-                    .help("Toggle sidebar (⌃⌘S)")
-            }
-        }
         .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: width)
         .frame(minWidth: 900, minHeight: 560)
     }
@@ -78,7 +83,7 @@ extension DetailsView {
         return entries.filter { stores(of: $0).contains(store) }
     }
 
-    /// Reads the stored width itself: the window's toolbar keeps an old closure, so a captured width goes stale.
+    /// Reads the stored width itself, not a captured one.
     fileprivate func toggleArchive() {
         let width = Self.snap(archiveWidth)
         if width == Self.rail {
