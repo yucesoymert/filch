@@ -70,12 +70,20 @@ their purchases, and a review list for receipts Filch wasn't sure about.
 
 ## A closer look
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/details-midnight.webp">
-  <img src="docs/screenshots/details-light.webp" alt="The details window: months in the sidebar, the month's sources, a category chart with the total in lira and dollars, and the payments with Statement and Receipt tags">
-</picture>
+<img src="docs/screenshots/details-midnight.webp" alt="The details window in Midnight: months in the sidebar, the month's sources, a category chart with the total in lira and dollars, and the payments with Statement and Receipt tags">
 <sub>Details: where the month came from, the month by category, then payment by payment. Shop payments come from the
 card statement, the book from a PDF receipt, the rest from Gmail. The total is in lira and dollars.</sub>
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/details-light.webp" alt="The details window in light mode, on warm receipt paper"></td>
+<td width="50%"><img src="docs/screenshots/details-light-rail.webp" alt="The details window in light mode with the sidebar folded into a rail of month tiles"></td>
+</tr>
+<tr>
+<td><sub>Light mode: warm receipt paper.</sub></td>
+<td><sub>The sidebar folded into month tiles (⌃⌘S).</sub></td>
+</tr>
+</table>
 
 <p align="center">
 <picture>
