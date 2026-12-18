@@ -1,6 +1,10 @@
+import CryptoKit
 import FilchCore
 import Foundation
 import os
+import PDFKit
+import SwiftData
+import Vision
 
 /// Runs Gmail imports into the ledger. Phase 2: one month at a time, on demand (refresh, after connecting).
 @MainActor
@@ -15,9 +19,11 @@ final class Sync: ObservableObject {
 
     private let gmail: GmailConnection
     private let importer: Importer
+    private let store: LedgerStore
 
     init(store: LedgerStore, gmail: GmailConnection) {
         self.gmail = gmail
+        self.store = store
         importer = Importer(store: store, rates: RateBook(), read: Reader.read)
     }
 
@@ -44,6 +50,8 @@ final class Sync: ObservableObject {
     }
 
     private func run(_ month: LocalDay) async {
+        defer { _ = try? importer.dropDuplicates() } // any month, with or without Gmail: an invoice can come weeks
+        // after its payment, and statement lines added earlier still meet the receipts they duplicate
         guard let account = gmail.email else { return }
         log.notice("scan start \(String(month.description.prefix(7)), privacy: .public)")
         running = true
@@ -63,7 +71,71 @@ final class Sync: ObservableObject {
         } catch {
             problem = error.localizedDescription // everything imported before the error is already saved
         }
-        _ = try? importer.dropDuplicates() // any month: an invoice can come weeks after its payment
         _ = try? await importer.resolveRates() // any month: rates that couldn't be fetched before
+    }
+
+    /// Reads a PDF receipt (a bank's dekont) with the same reader as mail and adds its payment. The file's hash
+    /// is its id, so adding it twice adds nothing; a payment Gmail already has is dropped. Returns what happened,
+    /// in words for the user. The file itself isn't kept.
+    func addReceipt(_ url: URL) async -> String {
+        let name = url.lastPathComponent
+        guard let data = try? Data(contentsOf: url), let pdf = PDFDocument(data: data) else { return "\(name) isn't a PDF Filch can open." }
+        guard let text = pdf.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return "\(name) has no text to read. Is it a scan or a photo?" // ponytail: Vision OCR when scans matter
+        }
+        if Receipts.statement(text) != nil, let lines = Receipts.statement(text, ocr: await Self.ocr(data)) {
+            return await addStatement(lines, name: name)
+        }
+        let id = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let key = "\(Importer.fileAccount)|\(id)"
+        let made = pdf.documentAttributes?[PDFDocumentAttribute.creationDateAttribute] as? Date
+        let message = MailMessage(id: id, from: "", subject: name, date: made ?? Date(), text: text)
+        let fresh: Bool
+        do { fresh = try await importer.importMessage(account: Importer.fileAccount, id: id) { message } != .duplicate } catch {
+            return error.localizedDescription
+        }
+        _ = try? importer.dropDuplicates()
+        _ = try? await importer.resolveRates()
+        let outcome = try? store.context.fetch(FetchDescriptor<MailSource>(predicate: #Predicate { $0.key == key })).first?.outcome
+        switch outcome {
+        case "imported":
+            guard fresh else { return "\(name) was added before." }
+            let entry = try? store.context.fetch(FetchDescriptor<LedgerEntry>(predicate: #Predicate { $0.sourceKey == key })).first
+            return entry.map { "Added \($0.merchant), \($0.amount) \($0.currency) on \($0.localDay.date.formatted(date: .abbreviated, time: .omitted))." }
+                ?? "Added."
+        case let o? where o.hasPrefix("duplicate"): return "Not added: Gmail already has this payment."
+        default: return "Filch couldn't find a payment in \(name)."
+        }
+    }
+
+    /// Every text line OCR reads on the PDF's pages, on device. Only fills letters a statement's PDF text lost.
+    private nonisolated static func ocr(_ data: Data) async -> [String] {
+        await Task.detached(priority: .userInitiated) {
+            guard let pdf = PDFDocument(data: data) else { return [] }
+            return (0..<pdf.pageCount).flatMap { i -> [String] in
+                guard let page = pdf.page(at: i) else { return [] }
+                let size = page.bounds(for: .mediaBox).size
+                let image = page.thumbnail(of: CGSize(width: size.width * 3, height: size.height * 3), for: .mediaBox)
+                guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return [] }
+                let request = VNRecognizeTextRequest()
+                request.recognitionLanguages = ["tr-TR", "en-US"]
+                request.usesLanguageCorrection = false // names, not words: don't "fix" them
+                try? VNImageRequestHandler(cgImage: cg).perform([request])
+                return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            }
+        }.value
+    }
+
+    private func addStatement(_ lines: [Receipts.StatementLine], name: String) async -> String {
+        let keys = lines.map { "\(Importer.fileAccount)|statement|\($0.key)" }
+        let count = { (try? self.store.context.fetchCount(FetchDescriptor<LedgerEntry>(predicate: #Predicate { keys.contains($0.sourceKey) }))) ?? 0 }
+        let before = count()
+        let new: Int
+        do { new = try await importer.importStatement(lines) } catch { return error.localizedDescription }
+        _ = try? importer.dropDuplicates()
+        _ = try? await importer.resolveRates()
+        guard new > 0 else { return "\(name): every purchase on it was added before." }
+        let inGmail = max(0, new - (count() - before)) // new lines dropDuplicates took out again
+        return "\(name): added \(new - inGmail) purchases" + (inGmail > 0 ? ", left out \(inGmail) that Gmail already has." : ".")
     }
 }

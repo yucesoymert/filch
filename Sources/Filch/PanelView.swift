@@ -275,7 +275,7 @@ private struct Receipt: View {
             Divider().padding(.vertical, 12)
 
             if showsFirstScan {
-                FirstScan(month: month)
+                FirstScan(label: "Reading \(month.date.formatted(.dateTime.month(.wide))) receipts")
             } else if entries.isEmpty {
                 Text(gmail.email == nil ? "No payments yet." : "No payments this month.")
                     .foregroundStyle(.secondary).padding(.vertical, 6)
@@ -678,9 +678,10 @@ struct Spin: ViewModifier {
     }
 }
 
-/// A month's first Gmail scan: the receipt-mask silhouette bobs while receipts are read. Still with Reduce Motion.
-private struct FirstScan: View {
-    let month: LocalDay
+/// A month's first Gmail scan, or a PDF being read: the receipt-mask silhouette bobs while receipts are read.
+/// Still with Reduce Motion.
+struct FirstScan: View {
+    let label: String // for VoiceOver
     private static let words = ["Filching…", "Reading…", "Tallying…", "Sorting…", "Counting…"]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -705,7 +706,7 @@ private struct FirstScan: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Reading \(month.date.formatted(.dateTime.month(.wide))) receipts")
+        .accessibilityLabel(label)
     }
 }
 
