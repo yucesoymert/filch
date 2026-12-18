@@ -72,6 +72,72 @@ public enum Receipts {
             isRefund: isRefund, category: "Subscriptions")
     }
 
+    // MARK: - Card statements
+
+    /// One purchase on a card statement ("ekstre"). `key` is the same for the same line in any export of it.
+    public struct StatementLine: Equatable, Sendable {
+        public var key: String
+        public var merchant: String
+        public var day: LocalDay
+        public var amount: Decimal   // always positive
+        public var currency: String  // the original currency when the line names one: "(USD 24.00)"
+        public var isRefund: Bool
+    }
+
+    /// The purchases on a card statement's text, or nil when it isn't one (fewer than three dated amount lines).
+    /// A line is "dd/mm/yyyy DESCRIPTION 1,234.56 [2/3]". An installment counts in its own month: purchase day plus
+    /// one month per installment before it. Negative lines are refunds only when they say so ("iade", "iptal");
+    /// the rest are payments to the card, not spending, and are skipped. Interest and taxes (BSMV, KKDF) count:
+    /// they are money spent. ponytail: tuned on one bank's layout (QNB); another bank's may need its own pattern.
+    /// `ocr` is the page text as OCR read it, used only to restore names (`statementName`).
+    public static func statement(_ text: String, ocr: [String] = []) -> [StatementLine]? {
+        let line = #"^(\d{2})[./](\d{2})[./](\d{4})\s+(.+?)\s+(-?[0-9][0-9.,]*[0-9])(?:\s+(\d+)/(\d+))?\s*$"#
+        let foreign = #"\((USD|EUR|GBP)\s+([0-9][0-9.,]*)\)"#
+        var lines: [StatementLine] = [], seen: [String: Int] = [:]
+        var dated = 0
+        for raw in text.split(separator: "\n") {
+            guard let g = captures(line, in: String(raw)), g.count >= 5, let d = Int(g[0]), let m = Int(g[1]), let y = Int(g[2]),
+                  let purchased = valid(y, m, d), var value = normalizeNumber(g[4]) else { continue }
+            dated += 1
+            var text = g[3].trimmingCharacters(in: .whitespaces)
+            let isRefund = value < 0
+            let says = { (word: String) in text.range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+            if isRefund && !["iade", "iptal", "refund"].contains(where: says) { continue } // IADE, İADE, iade
+            value = abs(value)
+            var currency = "TRY"
+            if let f = captures(foreign, in: text), f.count == 2, let original = normalizeNumber(f[1]) {
+                (currency, value) = (f[0], original)
+                text = text.replacingOccurrences(of: foreign, with: "", options: .regularExpression)
+                    .trimmingCharacters(in: .whitespaces)
+            }
+            let installment = g.count == 7 ? Int(g[5]) ?? 1 : 1
+            let day = installment > 1 ? purchased.adding(months: installment - 1) : purchased
+            // The same purchase twice on one day (two coffees) stays two entries.
+            let id = "\(purchased)|\(text)|\(value)|\(currency)|\(g.count == 7 ? "\(g[5])/\(g[6])" : "")"
+            seen[id, default: 0] += 1
+            lines.append(StatementLine(key: "\(id)|\(seen[id]!)", merchant: statementName(text, ocr: ocr), day: day,
+                                       amount: value, currency: currency, isRefund: isRefund))
+        }
+        return dated >= 3 ? lines : nil
+    }
+
+    /// Some banks' PDFs lose Turkish letters in their text ("POD UM PARK P LAV", "Alı veri faizi") while the page
+    /// shows them. An OCR line restores them only if every letter the PDF kept matches it, with at most two characters
+    /// in each gap; otherwise the PDF's text stays. All-caps names then get title case; taxes say what they are.
+    public static func statementName(_ raw: String, ocr: [String]) -> String {
+        let gaps = raw.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: ".{0,2}")
+        let pattern = "^\\s*" + gaps + "\\s*$"
+        var name = ocr.first { $0.range(of: pattern, options: .regularExpression) != nil }?
+            .trimmingCharacters(in: .whitespaces) ?? raw
+        if let known = statementFees[name.uppercased()] { return known }
+        if !name.contains(where: \.isLowercase) { // "SASSO GIDA" → "Sasso Gida": the bank's I is mostly İ, so i
+            name = name.replacingOccurrences(of: "İ", with: "I").capitalized(with: Locale(identifier: "en_US_POSIX"))
+        }
+        return name
+    }
+
+    private static let statementFees = ["BSMV": "BSMV (faiz vergisi)", "KKDF": "KKDF (faiz fonu)"]
+
     // MARK: - Amounts
 
     /// The amount on the last line that starts with one of `labels` ("TOTAL ₺49,99"), or on the line after it.

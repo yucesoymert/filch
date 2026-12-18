@@ -28,6 +28,13 @@ public struct LocalDay: Hashable, Comparable, Sendable, CustomStringConvertible 
         return LocalDay(cal.date(byAdding: .day, value: days, to: start)!, in: cal.timeZone)
     }
 
+    /// Same day in a later month, or that month's last day ("01-31" + 1 → "02-28").
+    public func adding(months: Int) -> LocalDay {
+        let cal = Self.calendar(TimeZone(identifier: "UTC")!)
+        let start = cal.date(from: DateComponents(year: year, month: month, day: day))!
+        return LocalDay(cal.date(byAdding: .month, value: months, to: start)!, in: cal.timeZone)
+    }
+
     /// "2026-11-27": also the sortable key the ledger stores.
     public var description: String { String(format: "%04d-%02d-%02d", year, month, day) }
 

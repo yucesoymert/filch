@@ -102,3 +102,36 @@ func ignoresNumbersWithoutCurrency(input: String) {
     #expect(Receipts.checked(fields("₺289,98"), in: m)?.amount == 289.98)
     #expect(Receipts.checked(fields("₺39,99"), in: m) == nil)
 }
+
+// Made-up lines in a card statement's layout, with the PDF's dropped Turkish letters.
+@Test func cardStatementLinesBecomePurchases() throws {
+    let text = """
+    Hesap Kesim Tarihi : 13/11/2026
+    nceki D nem Bakiyeniz 50,014.71 3,762
+    23/10/2026 deme - Tesekk r Ederiz - -25,000.00
+    20/09/2026 shop.example 693.30 2/3
+    Bu alı veri inizin sipari kodu: 2026092017482711
+    20/10/2026 CORNER CAFE 1 755.21
+    20/10/2026 CORNER CAFE 1 755.21
+    14/10/2026 SOME AI SUB (USD 24.00) 1,221.42
+    15/10/2026 STORE IADE -120.00
+    13/11/2026 BSMV 145.40
+    ASIL KART Toplamı 32,822.75 3,762
+    """
+    let lines = try #require(Receipts.statement(text))
+    #expect(lines.map(\.merchant) == ["shop.example", "Corner Cafe 1", "Corner Cafe 1", "Some Ai Sub", "Store Iade", "BSMV (faiz vergisi)"])
+    #expect(lines[0].day == LocalDay(year: 2026, month: 10, day: 20) && lines[0].amount == Decimal(string: "693.3"))
+    #expect(lines[1].amount == Decimal(string: "755.21") && lines[1].key != lines[2].key) // two coffees stay two
+    #expect(lines[3].currency == "USD" && lines[3].amount == 24)
+    #expect(lines[4].isRefund && lines[4].amount == 120)
+    #expect(Receipts.statement("Receipt\nTotal ₺49,99") == nil)
+}
+
+@Test func statementNamesGetTheirLettersBackAndLoseTheCaps() {
+    let ocr = ["13/10/2026", "PODIUM PARK PILAV", "Alışveriş faizi", "PODIUM PARK PILAVCI"]
+    #expect(Receipts.statementName("POD UM PARK P LAV", ocr: ocr) == "Podium Park Pilav")
+    #expect(Receipts.statementName("Alı veri faizi", ocr: ocr) == "Alışveriş faizi")
+    #expect(Receipts.statementName("FILE BADEMLI", ocr: ["FILE BADEMLİ X"]) == "File Bademli") // OCR disagrees: the PDF's text
+    #expect(Receipts.statementName("KKDF", ocr: []) == "KKDF (faiz fonu)")
+    #expect(Receipts.statementName("hm.com", ocr: []) == "hm.com")
+}

@@ -136,3 +136,47 @@ private let november = LocalDay(year: 2026, month: 11, day: 1)
     #expect(try store.isProcessed("invoice")) // not imported again on the next scan
     #expect(try importer.dropDuplicates() == 0)
 }
+
+@MainActor @Test func aReceiptFileForAGmailPaymentIsDropped() throws {
+    let (store, importer) = try makeImporter()
+    func add(_ id: String, _ amount: String, day: Int, currency: String = "TRY") {
+        store.context.insert(LedgerEntry(sourceKey: id, merchant: "Migros", category: nil,
+                                         day: LocalDay(year: 2026, month: 11, day: day), dayFromMessage: false,
+                                         amount: Decimal(string: amount)!, currency: currency, orderID: nil, isRefund: false))
+        store.context.insert(MailSource(key: id, outcome: "imported"))
+    }
+    add("a@x|mail", "245.5", day: 10)
+    add("file|same", "245.50", day: 12)              // the same payment, posted two days later
+    add("file|far", "245.5", day: 20)                // same price, another week: a second purchase
+    add("file|cents", "245.51", day: 10)             // a kuruş off
+    add("file|usd", "245.5", day: 10, currency: "USD")
+    #expect(try importer.dropDuplicates() == 1)
+    #expect(try Set(store.entries(in: november).map(\.sourceKey)) == ["a@x|mail", "file|far", "file|cents", "file|usd"])
+    #expect(try store.isProcessed("file|same")) // dropping the same file again adds nothing
+    add("a@x|twin", "99.99", day: 21)
+    add("file|line1", "99.99", day: 21)
+    add("file|line2", "99.99", day: 21)               // the statement has it twice, Gmail once
+    #expect(try importer.dropDuplicates() == 1)
+    #expect(try importer.dropDuplicates() == 0)       // the next sync doesn't take the second one too
+}
+
+@MainActor @Test func anAppleStatementLineMatchesItsReceiptWithTheBanksFee() throws {
+    let (store, importer) = try makeImporter()
+    func add(_ id: String, _ merchant: String, _ amount: String, day: Int, order: String? = nil) {
+        store.context.insert(LedgerEntry(sourceKey: id, merchant: merchant, category: nil,
+                                         day: LocalDay(year: 2026, month: 11, day: day), dayFromMessage: false,
+                                         amount: Decimal(string: amount)!, currency: "TRY", orderID: order, isRefund: false))
+        store.context.insert(MailSource(key: id, outcome: "imported"))
+    }
+    add("a@x|cloud", "iCloud", "169.99", day: 14, order: "MXL094W6BQ")
+    add("a@x|game", "Some Game", "199.99", day: 14, order: "MXL094HNHG")
+    add("file|s1", "Apple.Com/Bill", "179.65", day: 14)   // iCloud with the fee
+    add("file|s2", "Apple.Com/Bill", "199.99", day: 15)   // the game, no fee: exact
+    add("file|s3", "Apple.Com/Bill", "230.00", day: 14)   // 15% over anything: not a fee
+    add("file|s4", "Cafe", "175.00", day: 14)             // not Apple
+    add("file|s5", "Apple Online Store", "172.00", day: 14) // Apple's own store: a purchase of its own
+    #expect(try importer.dropDuplicates() == 2)
+    #expect(try Set(store.entries(in: november).map(\.sourceKey)) == ["a@x|cloud", "a@x|game", "file|s3", "file|s4", "file|s5"])
+    let cloud = try #require(try store.entries(in: november).first { $0.sourceKey == "a@x|cloud" })
+    #expect(cloud.originalAmount == Decimal(string: "169.99") && cloud.signedTRY == Decimal(string: "179.65")) // what the card paid
+}
