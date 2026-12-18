@@ -53,6 +53,7 @@ public enum SchemaV1: VersionedSchema {
     @Model public final class MailSource {
         @Attribute(.unique) public var key: String
         public var outcome: String           // "imported" | "unparsed" | "duplicate" (of another mail's payment)
+                                             // | "duplicate:<mail key>" (a receipt file's line Gmail already has)
         public var parserVersion: Int
         public var processedAt: Date
 
@@ -161,6 +162,8 @@ public final class RateBook {
 @MainActor
 public final class Importer {
     public enum Outcome: Equatable { case added, duplicate, unparsed }
+    /// The "account" of receipt files the user adds by hand; their id is the file's hash.
+    public static let fileAccount = "file"
 
     private let store: LedgerStore
     private let rates: RateBook
@@ -195,6 +198,24 @@ public final class Importer {
         return .added
     }
 
+    /// Adds a card statement's purchases, each once ever: a line already in the ledger from any export of the
+    /// statement is skipped. Returns how many were new. `dropDuplicates` then removes the ones Gmail already has.
+    public func importStatement(_ lines: [Receipts.StatementLine]) async throws -> Int {
+        var added = 0
+        for line in lines {
+            let key = "\(Self.fileAccount)|statement|\(line.key)"
+            if try store.isProcessed(key) { continue }
+            let entry = LedgerEntry(sourceKey: key, merchant: line.merchant, category: nil, day: line.day, dayFromMessage: false,
+                                    amount: line.amount, currency: line.currency, orderID: nil, isRefund: line.isRefund)
+            await applyRate(to: entry, day: line.day, amount: line.amount)
+            store.context.insert(entry)
+            store.context.insert(MailSource(key: key, outcome: "imported"))
+            added += 1
+        }
+        try store.context.save() // the whole statement lands, or none of it
+        return added
+    }
+
     /// Retries rates still pending (the download failed) or provisional (today's bulletin wasn't out yet).
     /// An entry whose download fails again stays as it is, for the next try. Returns how many got a rate.
     @discardableResult public func resolveRates() async throws -> Int {
@@ -215,17 +236,49 @@ public final class Importer {
         let paid = try store.context.fetch(FetchDescriptor<LedgerEntry>(predicate: #Predicate { !$0.isRefund }))
         let isProviders = { (e: LedgerEntry) in e.orderID?.range(of: #"^P\d{13}"#, options: .regularExpression) != nil }
         let receipts = paid.filter(isProviders)
-        let copies = paid.filter { mail in
+        var copies = paid.filter { mail in
             mail.dayFromMessage && !isProviders(mail) && receipts.contains {
                 $0.currency == mail.currency && $0.originalAmount == mail.originalAmount
                     && mail.day >= $0.localDay.adding(days: -1).description // order mails can beat midnight
                     && mail.day <= $0.localDay.adding(days: 14).description
             }
         }
+        // A receipt file the user added for a payment Gmail also has: the mail's entry stays, whichever came first.
+        // ponytail: same currency only; a bank's TRY receipt of a dollar payment still counts twice (needs a review step).
+        // One mail cancels one file line: five 199.99 charges on a statement and two such receipts in Gmail keep three.
+        let isFile = { (e: LedgerEntry) in e.sourceKey.hasPrefix(Self.fileAccount + "|") }
+        // A dropped line remembers its mail ("duplicate:<mail key>"), so the mail can't cancel another line next time.
+        let paired = Set(try store.context.fetch(FetchDescriptor<MailSource>(predicate: #Predicate { $0.outcome.starts(with: "duplicate:") }))
+            .map { $0.outcome.dropFirst("duplicate:".count) })
+        var mails = paid.filter { !isFile($0) && !paired.contains(Substring($0.sourceKey)) }
+        var outcome: [String: String] = [:]
+        // Apple's TRY receipts reach the card statement about 5.5% higher ("APPLE.COM/BILL" 179.65 for a 169.99
+        // receipt): an App Store line also matches an Apple receipt (order "MXL…") it exceeds by up to 8%. Exact
+        // matches pair first, so a fee match never takes the mail an exact line needed.
+        let isAppleMail = { (m: LedgerEntry) in m.orderID?.range(of: #"^M[A-Z0-9]{9}$"#, options: .regularExpression) != nil }
+        let exact = { (file: LedgerEntry, m: LedgerEntry) in m.originalAmount == file.originalAmount }
+        let withFee = { (file: LedgerEntry, m: LedgerEntry) in
+            file.merchant.localizedCaseInsensitiveContains("apple.com/bill") && isAppleMail(m) // not Apple's own stores
+                && file.originalAmount >= m.originalAmount && file.originalAmount <= m.originalAmount * Decimal(string: "1.08")!
+        }
+        for same in [exact, withFee] {
+            for file in paid where isFile(file) && !copies.contains(file) {
+                guard let i = mails.firstIndex(where: {
+                    $0.currency == file.currency && same(file, $0)
+                        && $0.day >= file.localDay.adding(days: -3).description // a card payment can post days later
+                        && $0.day <= file.localDay.adding(days: 3).description
+                }) else { continue }
+                let mail = mails.remove(at: i)
+                outcome[file.sourceKey] = "duplicate:" + mail.sourceKey
+                copies.append(file)
+                // The card's amount is what was paid: the mail keeps its name and receipt amount, and counts the charge.
+                if file.currency == "TRY", file.originalAmount != mail.originalAmount { mail.tryKurus = Self.kurus(file.originalAmount) }
+            }
+        }
         for copy in copies {
             let key = copy.sourceKey
             try store.context.fetch(FetchDescriptor<MailSource>(predicate: #Predicate { $0.key == key }))
-                .forEach { $0.outcome = "duplicate" }
+                .forEach { $0.outcome = outcome[key] ?? "duplicate" }
             store.context.delete(copy)
         }
         try store.context.save()

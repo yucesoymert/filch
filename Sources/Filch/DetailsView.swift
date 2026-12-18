@@ -32,10 +32,22 @@ struct DetailsView: View {
         let width = Self.snap(archiveWidth)
         let shown = byMonth.mapValues { Self.filter($0, store: store) } // months stay listed, even with no match
         return HStack(spacing: 0) {
-            Archive(byMonth: shown, selection: $month, compact: width == Self.rail)
-                .frame(width: width)
-                .clipped() // months scroll away below the title bar, not over the window buttons
-                .overlay(alignment: .trailing) { resizeHandle(width) }
+            VStack(spacing: 0) {
+                Archive(byMonth: shown, selection: $month, compact: width == Self.rail)
+                Button(action: toggleArchive) {
+                    Image(systemName: "sidebar.left").font(.system(size: 15)).frame(width: 32, height: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .keyboardShortcut("s", modifiers: [.command, .control]) // macOS's own sidebar shortcut
+                .help("Toggle sidebar (⌃⌘S)")
+                .accessibilityLabel("Toggle Sidebar")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, (Self.rail - 32) / 2).padding(.bottom, 10) // the rail's center, in both widths: it never moves
+            }
+            .frame(width: width)
+            .clipped() // months scroll away below the title bar, not over the window buttons
+            .overlay(alignment: .trailing) { resizeHandle(width) }
             Group {
                 if let month {
                     MonthDetail(month: month, entries: shown[month] ?? [], whole: byMonth[month] ?? [],
@@ -51,13 +63,6 @@ struct DetailsView: View {
             .padding([.top, .bottom, .trailing], 8)
         }
         .background(theme.rail)
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button(action: toggleArchive) { Label("Toggle Sidebar", systemImage: "sidebar.left") }
-                    .keyboardShortcut("s", modifiers: [.command, .control]) // macOS's own sidebar shortcut
-                    .help("Toggle sidebar (⌃⌘S)")
-            }
-        }
         .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: width)
         .frame(minWidth: 900, minHeight: 560)
     }
@@ -78,7 +83,7 @@ extension DetailsView {
         return entries.filter { stores(of: $0).contains(store) }
     }
 
-    /// Reads the stored width itself: the window's toolbar keeps an old closure, so a captured width goes stale.
+    /// Reads the stored width itself, not a captured one.
     fileprivate func toggleArchive() {
         let width = Self.snap(archiveWidth)
         if width == Self.rail {
@@ -235,26 +240,39 @@ private struct MonthDetail: View {
     @State private var choosingPalette = false
     @State private var choosingStore = false
     @State private var storeLit = false
+    @State private var receiptLit = false
     @AppStorage(ChartPalette.key) private var palette = ChartPalette.vivid
     @AppStorage(CategoryRules.key) private var rules = CategoryRules()
     @AppStorage(DarkTheme.key) private var theme = DarkTheme.dark
     @State private var refreshing = false
+    @State private var choosingReceipt = false
+    @State private var receiptNote: String? // what adding a receipt did, shown once
+    @State private var readingReceipts = false
     @State private var files: (png: URL?, pdf: URL?) = (nil, nil)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let ring = 0.64 // inner radius of the donut, as a share of the outer one
     private var total: MonthTotal { MonthTotal(entries) }
     private var scanning: Bool { refreshing || sync.running }
+    /// Where the month's payments came from: "Gmail + Statement + Receipt".
+    private var sources: String {
+        let found = Set(whole.map { Self.fileSource($0) ?? "Gmail" })
+        return ["Gmail", "Statement", "Receipt"].filter(found.contains).joined(separator: " + ")
+    }
 
     var body: some View {
         let slices = Slice.of(entries, rules: rules)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .firstTextBaseline) { // the sources sit on the title's baseline
                     Text(month.date, format: .dateTime.month(.wide).year())
-                        .font(.system(size: 26, weight: .bold))
+                        .font(.system(size: 26, weight: .bold)).layoutPriority(1) // a long store name gives way first
+                    if !sources.isEmpty {
+                        Text(sources).font(.system(size: 11, weight: .light)).foregroundStyle(Theme.brand).lineLimit(1)
+                            .accessibilityLabel("From \(sources)")
+                    }
                     Spacer()
-                    storeButton
+                    HStack(spacing: 8) { receiptButton; storeButton }
                 }
                 if entries.isEmpty {
                     Text(sync.current == month && whole.isEmpty ? "Reading this month's receipts…"
@@ -295,6 +313,31 @@ private struct MonthDetail: View {
         .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: month) // rows, ring and totals glide between months
         .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: store)
         .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: rules)
+        .dropDestination(for: URL.self) { urls, _ in
+            let pdfs = urls.filter { $0.pathExtension.lowercased() == "pdf" }
+            Task { await addReceipts(pdfs) }
+            return !pdfs.isEmpty
+        }
+        .fileImporter(isPresented: $choosingReceipt, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
+            Task { await addReceipts((try? result.get()) ?? []) }
+        }
+        .overlay {
+            if readingReceipts { // the same mark as a Gmail scan, over the month until the PDFs are read
+                ZStack {
+                    Color.black.opacity(0.25).ignoresSafeArea()
+                    FirstScan(label: "Reading receipts").frame(width: 220).padding(.vertical, 18)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(theme.panel)
+                            .shadow(color: .black.opacity(0.2), radius: 16, y: 6))
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: readingReceipts)
+        .alert("Receipts", isPresented: Binding(get: { receiptNote != nil }, set: { if !$0 { receiptNote = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(receiptNote ?? "")
+        }
         .toolbar {
             ToolbarItemGroup {
                 Button { choosingPalette.toggle() } label: { Label("Colors", systemImage: "paintpalette") }
@@ -328,6 +371,44 @@ private struct MonthDetail: View {
         }
     }
 
+    /// Picker URLs can be security-scoped; asking for access is harmless when they aren't.
+    private func addReceipts(_ urls: [URL]) async {
+        guard !urls.isEmpty else { return }
+        readingReceipts = true
+        defer { readingReceipts = false }
+        var notes: [String] = []
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            notes.append(await sync.addReceipt(url))
+            if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+        if !notes.isEmpty { receiptNote = notes.joined(separator: "\n") }
+    }
+
+    /// Shaped like the store button beside it.
+    private var receiptButton: some View {
+        Button { choosingReceipt = true } label: {
+            Label("Add Receipt", systemImage: "doc.badge.plus")
+                .font(.callout.weight(.medium))
+                .foregroundStyle(receiptLit ? Theme.onBrand : .primary)
+                .padding(.horizontal, 12).frame(height: 28)
+                .background(alignment: .bottom) { // hover: blue rises from the bottom
+                    ZStack(alignment: .bottom) {
+                        Color.primary.opacity(0.06)
+                        Theme.brand.frame(height: receiptLit ? 28 : 0)
+                    }
+                    .clipShape(Capsule())
+                }
+                .contentShape(Capsule())
+                .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: receiptLit)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .onHover { receiptLit = $0 }
+        .keyboardShortcut("o")
+        .help("Add a PDF receipt or card statement (or drop one on this window)")
+    }
+
     /// Filled like the chosen month's tile while a filter is on, so a partial total never passes for the whole.
     private var storeButton: some View {
         Button { showStores(!choosingStore) } label: {
@@ -343,7 +424,6 @@ private struct MonthDetail: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: 220, alignment: .trailing)
         .onHover { storeLit = $0 }
         .anchorPreference(key: StoreButtonBounds.self, value: .bounds) { $0 }
         .help("Show one store's payments, in every month")
@@ -469,8 +549,17 @@ private struct MonthDetail: View {
         return HStack(spacing: 14) {
             Text(e.localDay.date, format: .dateTime.day().month(.abbreviated))
                 .monospacedDigit().foregroundStyle(.secondary).frame(width: 54, alignment: .leading)
-            Text(e.merchant).fontWeight(.medium).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                .layoutPriority(1) // the name keeps its room; other columns are fixed
+            HStack(spacing: 6) {
+                Text(e.merchant).fontWeight(.medium).lineLimit(1)
+                if let file = Self.fileSource(e) { // added from a PDF, not read from Gmail
+                    Text(file).font(.caption).foregroundStyle(.secondary)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Capsule().fill(.primary.opacity(0.06)))
+                        .fixedSize()
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(1) // the name keeps its room; other columns are fixed
             categoryMenu(e, category).frame(width: 116, alignment: .leading)
             if foreign {
                 Text(e.currency == "TRY" ? "" : e.originalAmount.formatted(.currency(code: e.currency)))
@@ -493,13 +582,21 @@ private struct MonthDetail: View {
             if over { hoveredRow = e.id } else if hoveredRow == e.id { hoveredRow = nil } // the next row may report first
         }
         .opacity((hovered == nil || hovered == category) && sharesHoveredStore(e) ? 1 : 0.35)
-        .help(e.rate.map { "\(e.originalAmount.formatted(.currency(code: e.currency))) at TCMB \($0) of \(e.rateDay ?? "")"
+        .help(e.currency == "TRY" && e.signedTRY.map { abs($0) != e.originalAmount } == true
+              ? "Receipt \(e.originalAmount.formatted(.currency(code: "TRY"))), card charged \((e.signedTRY.map(abs) ?? 0).formatted(.currency(code: "TRY")))"
+              : e.rate.map { "\(e.originalAmount.formatted(.currency(code: e.currency))) at TCMB \($0) of \(e.rateDay ?? "")"
             + (e.rateProvisional ? " (nearest available; updates when that day's rate is fetched)" : "") } ?? (e.tryKurus == nil ? "Waiting for an exchange rate" : "")) // TRY needs no rate
         .accessibilityElement(children: .combine)
         .accessibilityActions {
             ForEach(rules.categories, id: \.self) { c in Button("Move \(e.merchant) to \(c)") { rules[e.merchant] = c } }
             Button("New category for \(e.merchant)") { naming = e.merchant }
         }
+    }
+
+    static func fileSource(_ e: LedgerEntry) -> String? {
+        let file = Importer.fileAccount + "|"
+        guard e.sourceKey.hasPrefix(file) else { return nil }
+        return e.sourceKey.hasPrefix(file + "statement|") ? "Statement" : "Receipt"
     }
 
     /// With the pointer on a payment, the others to its store stay lit and the rest dim.
