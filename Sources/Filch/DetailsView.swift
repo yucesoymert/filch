@@ -248,6 +248,16 @@ private struct MonthDetail: View {
     @State private var choosingReceipt = false
     @State private var receiptNote: String? // what adding a receipt did, shown once
     @State private var readingReceipts = false
+    @AppStorage(Display.large) private var large = "TRY"
+    @AppStorage(Display.small) private var small = "USD"
+    @State private var rate: TCMB.Resolved? // today's, for the panel's other currency
+    /// The panel's currency that isn't TRY (its small one first), or nil when both are TRY.
+    private var other: String? { [small, large].first { $0 != "TRY" } }
+    /// A TRY amount in `other`, as the panel shows it: at today's TCMB rate.
+    private func inOther(_ value: Decimal) -> Decimal? {
+        guard other != nil, let rate, rate.rate > 0 else { return nil }
+        return Money.round(value / rate.rate, scale: 2)
+    }
     @State private var files: (png: URL?, pdf: URL?) = (nil, nil)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -366,6 +376,7 @@ private struct MonthDetail: View {
                 .disabled(whole.isEmpty)
             }
         }
+        .task(id: other) { rate = nil; if let other { rate = try? await RateBook().resolve(other, on: LocalDay(Date())) } }
         .task(id: "\(month)|\(whole.count)|\(MonthTotal(whole).net)|\(MonthTotal(whole).pending)") {
             files = Export.files(month: month, entries: whole)
         }
@@ -470,6 +481,10 @@ private struct MonthDetail: View {
                 Text(shown, format: .currency(code: "TRY"))
                     .font(.system(size: 16, weight: .semibold)).monospacedDigit()
                     .contentTransition(.numericText(value: NSDecimalNumber(decimal: shown).doubleValue))
+                if let other, let converted = inOther(shown) {
+                    Text(converted, format: .currency(code: other)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        .contentTransition(.numericText(value: NSDecimalNumber(decimal: converted).doubleValue))
+                }
             }
             .allowsHitTesting(false)
         }
@@ -527,6 +542,10 @@ private struct MonthDetail: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Total").font(.headline)
                 Spacer()
+                if let other, let converted = inOther(total.net) {
+                    Text(converted, format: .currency(code: other)).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                        .contentTransition(.numericText(value: NSDecimalNumber(decimal: converted).doubleValue))
+                }
                 Text(total.net, format: .currency(code: "TRY")).font(.system(size: 17, weight: .bold)).monospacedDigit()
                     .contentTransition(.numericText(value: NSDecimalNumber(decimal: total.net).doubleValue))
             }
