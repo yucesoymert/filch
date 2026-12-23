@@ -39,13 +39,12 @@ struct SettingsView: View {
             }
             Section {
                 if let email = gmail.email {
-                    LabeledContent("Connected", value: email)
-                    HStack {
-                        Button("Check Latest Receipt") { Task { await gmail.fetchLatestReceipt() } }
+                    HStack(spacing: 12) { // not LabeledContent: it cuts the address short to keep room for the label
+                        Text("Connected")
                         Spacer()
+                        Text(email).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                         Button("Disconnect", role: .destructive) { Task { await gmail.disconnect() } }
                     }
-                    if let latest = gmail.latest { Text(latest).font(.callout).textSelection(.enabled) }
                 } else if gmail.hasClient {
                     Text("Client file saved. Connect to open Google's consent screen in your browser.")
                         .foregroundStyle(.secondary)

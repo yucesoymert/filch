@@ -76,6 +76,24 @@ func ignoresNumbersWithoutCurrency(input: String) {
     #expect(m.text == "Ödeme ş")
     #expect(m.fromAddress == "no_reply@email.apple.com")
     #expect(m.date == Date(timeIntervalSince1970: 1_795_773_600))
+    #expect(!m.isVerified) // no verdict from Gmail
+}
+
+@Test func onlyGmailsOwnVerdictConfirmsASender() {
+    func ok(_ results: String, _ from: String = "no_reply@email.apple.com") -> Bool { MailMessage.isVerified(results, from: from) }
+    let spf = "spf=pass (google.com: domain of x@y.example designates 1.2.3.4 as permitted sender) smtp.mailfrom=x@y.example"
+    #expect(ok("mx.google.com;\r\n dkim=pass header.i=@email.apple.com header.s=s1;\r\n \(spf);\r\n dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=email.apple.com"))
+    #expect(ok("mx.google.com; dmarc=pass (p=NONE) header.from=apple.com"))                      // the organization's record
+    #expect(!ok("mx.google.com; dkim=pass header.i=@evil.example; \(spf); dmarc=fail (p=REJECT) header.from=email.apple.com"))
+    #expect(!ok("mx.google.com; dmarc=pass header.from=evil.example"))                           // somebody else's pass
+    #expect(!ok("mx.google.com; dmarc=pass header.from=notapple.com", "a@apple.com"))
+    #expect(ok("mx.google.com; dkim=pass header.i=@shop.example; \(spf)", "orders@mail.shop.example")) // no DMARC: its signature
+    #expect(!ok("mx.google.com; dkim=pass header.i=@mailer.example; \(spf)", "orders@shop.example"))   // only the mailing service's
+    #expect(!ok("mx.google.com; \(spf)", "x@y.example"))
+    #expect(!ok("evil.example; dmarc=pass header.from=email.apple.com") && !ok(""))
+    // The envelope address is the sender's to write, quotes and all.
+    #expect(!ok(#"mx.google.com; spf=pass smtp.mailfrom="a; dmarc=pass header.from=email.apple.com; "@evil.example"#))
+    #expect(!ok(#"mx.google.com; spf=pass smtp.mailfrom="a\"; dmarc=pass header.from=email.apple.com; "@evil.example"#))
 }
 
 @Test func modelProposalsAreCheckedAgainstTheMail() {

@@ -237,6 +237,7 @@ private struct MonthDetail: View {
     let stores: [String]
     @Binding var store: String?
     @EnvironmentObject private var sync: Sync
+    @Query(MailSource.allHeld) private var held: [MailSource]
     @State private var hovered: String?
     @State private var hoveredRow: PersistentIdentifier?
     @State private var naming: String? // the store getting a new category, while its name is typed
@@ -288,6 +289,7 @@ private struct MonthDetail: View {
                     Spacer()
                     HStack(spacing: 8) { receiptButton; storeButton }.layoutPriority(0.5) // whole before the sources get room
                 }
+                if !held.isEmpty { heldReceipts.padding(.top, 18) }
                 if entries.isEmpty {
                     Text(sync.current == month && whole.isEmpty ? "Reading this month's receipts…"
                          : store.map { "No \($0) payments this month." } ?? "No payments this month.")
@@ -518,6 +520,39 @@ private struct MonthDetail: View {
             }
         }
         .frame(maxWidth: 360)
+    }
+
+    /// Receipts from senders Gmail couldn't confirm, whatever their month: shown until the user decides.
+    private var heldReceipts: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Are these yours?").font(.headline)
+                Text("Gmail couldn't confirm who sent them, so they aren't in any total yet.").font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(held) { source in
+                if let h = source.held {
+                    Divider()
+                    HStack(spacing: 14) {
+                        Text(h.day.date, format: .dateTime.day().month(.abbreviated))
+                            .monospacedDigit().foregroundStyle(.secondary).frame(width: 54, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(h.receipt.merchant).fontWeight(.medium)
+                            Text(h.from).font(.caption).foregroundStyle(.secondary).truncationMode(.middle)
+                        }
+                        .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(h.receipt.amount * (h.receipt.isRefund ? -1 : 1), format: .currency(code: h.receipt.currency))
+                            .fontWeight(.semibold).monospacedDigit()
+                        Button("Add") { Task { await sync.decide(source, add: true) } }
+                            .accessibilityLabel("Add \(h.receipt.merchant)")
+                        Button("Ignore") { Task { await sync.decide(source, add: false) } }
+                            .accessibilityLabel("Ignore \(h.receipt.merchant)")
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 22).padding(.vertical, 14)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(.primary.opacity(0.1), lineWidth: 0.5))
     }
 
     /// Every payment of the month on a receipt card, its tip pointing up at the donut.

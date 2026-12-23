@@ -213,8 +213,9 @@ struct PanelView: View {
     }
 
     private func refresh() async {
-        await refreshRate(force: true)
+        async let rates: () = refreshRate(force: true) // TCMB can take seconds: the scan doesn't wait for it
         await sync.importMonth(month)
+        await rates
     }
 
     /// Latest published TCMB selling rate for each shown currency (today's after 15:30, else the last bulletin).
@@ -261,6 +262,7 @@ private struct Receipt: View {
     let refresh: () async -> Void
     @EnvironmentObject private var gmail: GmailConnection
     @EnvironmentObject private var sync: Sync
+    @Query(MailSource.allHeld) private var held: [MailSource]
     @AppStorage(Closing.key) private var closing = LocalDay.calendarMonths
     @State private var choosingMonth = false
     static let byStoreKey = "panel.byStore"
@@ -328,6 +330,10 @@ private struct Receipt: View {
                 }
             }
 
+            if !held.isEmpty {
+                Button("^[\(held.count) receipt](inflect: true) to check in Details", action: openDetails)
+                    .buttonStyle(.link).font(.caption).padding(.top, 12)
+            }
             if !showsFirstScan { gmailLine.padding(.top, 12) } // FirstScan already says it's scanning
 
             Divider().padding(.vertical, 12)

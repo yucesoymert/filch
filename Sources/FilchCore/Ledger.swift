@@ -54,6 +54,7 @@ public enum SchemaV1: VersionedSchema {
         @Attribute(.unique) public var key: String
         public var outcome: String           // "imported" | "unparsed" | "duplicate" (of another mail's payment)
                                              // | "duplicate:<mail key>" (a receipt file's line Gmail already has)
+                                             // | "held:<HeldReceipt>" (waits for the user) | "dismissed" (by the user)
         public var parserVersion: Int
         public var processedAt: Date
 
@@ -68,6 +69,29 @@ public enum SchemaV1: VersionedSchema {
 
 public typealias LedgerEntry = SchemaV1.LedgerEntry
 public typealias MailSource = SchemaV1.MailSource
+
+/// A receipt whose sender Gmail couldn't confirm. Anyone can write a mail that looks like one, so it stays out of the
+/// ledger until the user adds it. Lives in its MailSource's outcome and goes once the user decides.
+public struct HeldReceipt: Codable, Equatable, Sendable {
+    public let receipt: ParsedReceipt
+    public let from: String // the address it claims
+    let mailDay: LocalDay
+    public var day: LocalDay { receipt.day ?? mailDay }
+
+    static let prefix = "held:"
+    var outcome: String { Self.prefix + String(decoding: (try? JSONEncoder().encode(self)) ?? Data(), as: UTF8.self) }
+}
+
+extension MailSource {
+    public var held: HeldReceipt? {
+        guard outcome.hasPrefix(HeldReceipt.prefix) else { return nil }
+        return try? JSONDecoder().decode(HeldReceipt.self, from: Data(outcome.dropFirst(HeldReceipt.prefix.count).utf8))
+    }
+
+    public static var allHeld: FetchDescriptor<MailSource> {
+        FetchDescriptor(predicate: #Predicate { $0.outcome.starts(with: "held:") }, sortBy: [SortDescriptor(\.processedAt)])
+    }
+}
 
 /// A month's payments to one store, as one line. A receipt shared by several stores ("Zed+ + Maps") is a store of
 /// its own here: counted under each, the lines would add up to more than the month.
@@ -162,7 +186,7 @@ public final class RateBook {
 /// Mail → receipt → ledger entry. One entry per source message, ever.
 @MainActor
 public final class Importer {
-    public enum Outcome: Equatable { case added, duplicate, unparsed }
+    public enum Outcome: Equatable { case added, duplicate, unparsed, held }
     /// The "account" of receipt files the user adds by hand; their id is the file's hash.
     public static let fileAccount = "file"
 
@@ -188,15 +212,42 @@ public final class Importer {
             try store.context.save()
             return .unparsed
         }
-        let day = receipt.day ?? LocalDay(message.date)
-        let entry = LedgerEntry(sourceKey: key, merchant: receipt.merchant, category: receipt.category, day: day,
-                                dayFromMessage: receipt.day == nil, amount: receipt.amount,
-                                currency: receipt.currency, orderID: receipt.orderID, isRefund: receipt.isRefund)
-        await applyRate(to: entry, day: day, amount: receipt.amount)
+        let read = HeldReceipt(receipt: receipt, from: message.fromAddress, mailDay: LocalDay(message.date))
+        guard message.isVerified else {
+            store.context.insert(MailSource(key: key, outcome: read.outcome))
+            try store.context.save()
+            return .held
+        }
+        let entry = await entry(for: read, key: key)
         store.context.insert(entry)
         store.context.insert(MailSource(key: key, outcome: "imported"))
         try store.context.save() // entry and source land together, or neither does
         return .added
+    }
+
+    private func entry(for read: HeldReceipt, key: String) async -> LedgerEntry {
+        let receipt = read.receipt
+        let entry = LedgerEntry(sourceKey: key, merchant: receipt.merchant, category: receipt.category, day: read.day,
+                                dayFromMessage: receipt.day == nil, amount: receipt.amount,
+                                currency: receipt.currency, orderID: receipt.orderID, isRefund: receipt.isRefund)
+        await applyRate(to: entry, day: read.day, amount: receipt.amount)
+        return entry
+    }
+
+    /// The user says a held receipt is real: it becomes a payment like any other.
+    public func accept(_ source: MailSource) async throws {
+        guard let held = source.held else { return }
+        let entry = await entry(for: held, key: source.key)
+        guard source.held != nil else { return } // clicked twice while the rate loaded
+        store.context.insert(entry)
+        source.outcome = "imported"
+        try store.context.save()
+    }
+
+    /// The user says it isn't: forgotten, and its mail isn't read again.
+    public func dismiss(_ source: MailSource) throws {
+        source.outcome = "dismissed"
+        try store.context.save()
     }
 
     /// Adds a card statement's purchases, each once ever: a line already in the ledger from any export of the

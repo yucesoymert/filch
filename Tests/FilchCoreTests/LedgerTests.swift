@@ -92,6 +92,28 @@ private let november = LocalDay(year: 2026, month: 11, day: 1)
     #expect(try store.context.fetchCount(FetchDescriptor<MailSource>()) == 2)
 }
 
+@MainActor @Test func anUnconfirmedSendersReceiptWaitsForTheUser() async throws {
+    let (store, importer) = try makeImporter()
+    func load(_ id: String, _ total: String) -> MailMessage {
+        let m = mail(id, text: appleReceiptEN(total: total))
+        return MailMessage(id: id, from: m.from, subject: m.subject, date: m.date, text: m.text, isVerified: false)
+    }
+    for (id, total) in [("yes", "$1,007.98"), ("no", "$5.00")] {
+        #expect(try await importer.importMessage(account: "a@x", id: id) { load(id, total) } == .held)
+        #expect(try await importer.importMessage(account: "a@x", id: id) { load(id, total) } == .duplicate) // read once
+    }
+    #expect(try store.entries(in: november).isEmpty) // in no total
+    let held = try store.context.fetch(MailSource.allHeld)
+    #expect(held.compactMap(\.held?.receipt.amount) == [Decimal(string: "1007.98")!, 5]) // to the cent, through JSON
+    #expect(held.first?.held?.from == "no_reply@email.apple.com")
+    try await importer.accept(held[0])
+    try await importer.accept(held[0]) // a second click adds nothing
+    try importer.dismiss(held[1])
+    let entries = try store.entries(in: november)
+    #expect(entries.map(\.originalAmount) == [Decimal(string: "1007.98")!] && entries.first?.rate == "51.1107")
+    #expect(try store.context.fetchCount(MailSource.allHeld) == 0 && store.isProcessed("a@x|no"))
+}
+
 @MainActor @Test func aReaderThatCantReadNowLeavesTheMailForNextTime() async throws {
     struct Down: Error {}
     let store = try LedgerStore(inMemory: true)

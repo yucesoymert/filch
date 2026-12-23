@@ -7,13 +7,17 @@ public struct MailMessage: Sendable {
     public let subject: String
     public let date: Date        // Gmail's internalDate: the low-confidence fallback for the payment day
     public let text: String      // text/plain if present, else text from the HTML part
+    public let isVerified: Bool  // Gmail confirmed the sender; a file the user picked needs no such proof
 
-    public init(id: String, from: String, subject: String, date: Date, text: String) {
+    public init(id: String, from: String, subject: String, date: Date, text: String, isVerified: Bool = true) {
         (self.id, self.from, self.subject, self.date, self.text) = (id, from, subject, date, text)
+        self.isVerified = isVerified
     }
 
     /// Lowercased address inside angle brackets (or the whole header when there are none).
-    public var fromAddress: String {
+    public var fromAddress: String { Self.address(from) }
+
+    private static func address(_ from: String) -> String {
         let inner = from.split(separator: "<").last.map { $0.replacingOccurrences(of: ">", with: "") } ?? from
         return inner.trimmingCharacters(in: .whitespaces).lowercased()
     }
@@ -25,9 +29,29 @@ public struct MailMessage: Sendable {
         let millis = Double(json["internalDate"] as? String ?? "") ?? 0
         var plain: String?, html: String?
         Self.walk(payload, plain: &plain, html: &html)
-        self.init(id: id, from: headers["from"] ?? "", subject: headers["subject"] ?? "",
+        let from = headers["from"] ?? ""
+        self.init(id: id, from: from, subject: headers["subject"] ?? "",
                   date: Date(timeIntervalSince1970: millis / 1000),
-                  text: plain ?? html.map(Self.text(fromHTML:)) ?? "")
+                  text: plain ?? html.map(Self.text(fromHTML:)) ?? "",
+                  isVerified: Self.isVerified(headers["authentication-results"] ?? "", from: Self.address(from)))
+    }
+
+    /// True if Gmail confirmed that a mail comes from the domain in its From address: DMARC passed or, for a domain
+    /// without DMARC, that domain signed it (DKIM). `results` is Gmail's own Authentication-Results header, the topmost
+    /// one. Senders can add lookalikes below it, and get text of their own into its quotes and comments.
+    static func isVerified(_ results: String, from address: String) -> Bool {
+        let plain = results.replacingOccurrences(of: #""(?:[^"\\]|\\.)*"|\([^()]*\)"#, with: "", options: .regularExpression)
+        let parts = plain.lowercased().split(separator: ";").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard parts.first == "mx.google.com", !plain.contains("\""), address.contains("@"),
+              let domain = address.split(separator: "@").last.map(String.init) else { return false }
+        func names(_ part: String, _ field: String) -> Bool { // the same domain, or one inside the other
+            guard let d = capture(field + #"=([^\s;]+)"#, in: part)?.split(separator: "@").last.map(String.init) else { return false }
+            return d == domain || domain.hasSuffix("." + d) || d.hasSuffix("." + domain)
+        }
+        if let dmarc = parts.first(where: { $0.hasPrefix("dmarc=") }), !dmarc.hasPrefix("dmarc=none") {
+            return dmarc.hasPrefix("dmarc=pass") && names(dmarc, #"header\.from"#)
+        }
+        return parts.contains { $0.hasPrefix("dkim=pass") && names($0, #"header\.[id]"#) }
     }
 
     private static func headers(_ part: [String: Any]) -> [String: String] {

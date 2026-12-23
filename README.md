@@ -61,6 +61,8 @@ The result is a calm, honest answer to "how much did I spend this month, and on 
 - **Speaks your currency.** Paid in dollars? Each payment is converted at the official TCMB rate of the day you paid,
   and that rate is saved, so last month's total never shifts. Pick a main and a second currency (TRY, USD, EUR, GBP
   and more); both the panel and the details window show your total in each.
+- **Asks about strangers.** Anyone can write a mail that looks like a receipt. If Gmail can't confirm who sent it, Filch
+  keeps it out of your total and asks you first.
 - **Works in the background.** Opening a month you've never looked at starts one quiet scan. Close the panel and it
   keeps going, and the totals count up as receipts land.
 - **Dresses for the dark.** Light mode is warm receipt paper. Dark mode comes in two themes: Dark, macOS's own gray,
@@ -68,7 +70,7 @@ The result is a calm, honest answer to "how much did I spend this month, and on 
 - **Shares nicely.** Export a month as a PNG or PDF. Email addresses, card digits and invoice numbers stay out.
 
 **Coming next:** adding a payment by hand, automatic background sync, statements from more banks, linking refunds to
-their purchases, and a review list for receipts Filch wasn't sure about.
+their purchases, and asking about receipts Filch couldn't read too.
 
 ## A closer look
 
