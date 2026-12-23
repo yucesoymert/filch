@@ -12,6 +12,8 @@ final class Sync: ObservableObject {
     @Published private(set) var running = false
     @Published private(set) var lastScan = UserDefaults.standard.object(forKey: "sync.lastScan") as? Date
     @Published private(set) var problem: String?
+    /// The details window's PDF picker. The panel's button opens it from outside.
+    @Published var choosingReceipt = false
     /// The month (its first day) being scanned right now.
     @Published private(set) var current: LocalDay?
     /// Months ("YYYY-MM-01") scanned to the end at least once; the panel animates a month's first scan.
