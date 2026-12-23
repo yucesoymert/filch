@@ -48,6 +48,7 @@ func ignoresNumbersWithoutCurrency(input: String) {
     #expect(Receipts.parse(mail(subject: "Your refund from Apple"))?.isRefund == true)
     #expect(Receipts.parse(mail(subject: "Your Apple Account was used to sign in")) == nil)
     #expect(Receipts.parse(mail(from: "Shop <orders@example.com>")) == nil)
+    #expect(Receipts.parse(mail(from: "Apple <billing@notapple.com>")) == nil)
 }
 
 @Test func gmailJSONPrefersPlainTextAndHonorsCharset() throws {
@@ -91,6 +92,26 @@ func ignoresNumbersWithoutCurrency(input: String) {
     #expect(Receipts.checked(fields(total: "₺1.007,98", isPayment: false), in: m) == nil)
     #expect(Receipts.checked(fields(total: "1.007,98", currency: "lira"), in: m) == nil)
     #expect(Receipts.checked(fields(total: "₺1.007,98", date: "2026-13-40"), in: m)?.day == nil) // mail date instead
+    #expect(Receipts.checked(fields(total: "₺1.007,98", date: "999999999-01-01"), in: m)?.day == nil) // no calendar has it
+}
+
+@Test func aPartOfAnAmountIsNotTheTotal() {
+    func states(_ total: String, _ text: String) -> Bool { Receipts.states(total, in: text) }
+    #expect(!states("59,99 TL", "Toplam 159,99 TL"))
+    #expect(!states("459,99 TL", "Toplam 1.459,99 TL"))
+    #expect(!states("₺1.007", "Toplam ₺1.007,98"))
+    #expect(!states("₺15", "Toplam ₺1599,00"))
+    #expect(!states(" ", "Toplam ₺15"))
+    #expect(states("59,99 TL", "159,99 TL yerine 59,99 TL"))  // a part of one, but also there by itself
+    #expect(states("₺59,99", "Adet 1₺ 59,99."))               // table cells run together, end of a sentence
+    #expect(states("59,99TL", "2 x\u{00A0}59,99\u{00A0}TL"))
+}
+
+@Test(.timeLimit(.minutes(1))) func hostileMailIsReadInLinearTime() {
+    for piece in ["<", "<style>", "<style ", "<head>", "<br", "&#304;", "&#"] { // each took minutes or more when quadratic
+        _ = MailMessage.text(fromHTML: String(repeating: piece, count: 1_000_000 / piece.count))
+    }
+    #expect(MailMessage.text(fromHTML: "<head><title>x</title><p>Toplam &#8378;5 &amp;lt; 6") == "x\nToplam ₺5 &lt; 6") // unclosed head
 }
 
 @Test func oneLineOfAMultiItemReceiptIsNotTheTotal() {
@@ -125,6 +146,7 @@ func ignoresNumbersWithoutCurrency(input: String) {
     #expect(lines[3].currency == "USD" && lines[3].amount == 24)
     #expect(lines[4].isRefund && lines[4].amount == 120)
     #expect(Receipts.statement("Receipt\nTotal ₺49,99") == nil)
+    _ = Receipts.statement("20/10/2026 SHOP 5.00 9223372036854775807/12") // no such month: skipped, not a crash
 }
 
 @Test func statementNamesGetTheirLettersBackAndLoseTheCaps() {

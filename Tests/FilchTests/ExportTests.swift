@@ -14,9 +14,11 @@ import Testing
         store.context.insert(e)
     }
     let entries = try store.entries(in: LocalDay(year: 2026, month: 11, day: 1))
-    let files = Export.files(month: LocalDay(year: 2026, month: 11, day: 1), entries: entries)
+    func file(_ format: Export.Format, closing: Int = LocalDay.calendarMonths) -> URL? {
+        Export.file(format, month: LocalDay(year: 2026, month: 11, day: 1), closing: closing, entries: entries)
+    }
 
-    let pdf = try #require(files.pdf.flatMap(PDFDocument.init(url:)))
+    let pdf = try #require(file(.pdf).flatMap(PDFDocument.init(url:)))
     #expect(pdf.pageCount == 2)
     let text = pdf.string ?? ""
     #expect(text.contains("Merchant"))                                    // selectable text
@@ -25,8 +27,9 @@ import Testing
     #expect(pdf.page(at: 0)?.string?.contains("Total") == false)
     #expect(text.contains("rate pending") && text.contains("1 payment(s) wait"))
     #expect(!text.contains("someone@example.com") && !text.contains("MTX12AB34C"))
-    #expect(files.pdf?.lastPathComponent == "Filch-2026-11.pdf")
+    #expect(file(.pdf)?.lastPathComponent == "Filch-2026-11.pdf")
+    #expect(file(.pdf, closing: 13)?.lastPathComponent == "Filch-2026-10-14_2026-11-13.pdf") // a card period, by its days
 
-    let png = try #require(files.png.flatMap { NSImage(contentsOf: $0) })
+    let png = try #require(file(.png).flatMap { NSImage(contentsOf: $0) })
     #expect(png.representations.first?.pixelsWide == 640)                // 320 pt at 2×
 }

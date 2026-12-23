@@ -24,6 +24,27 @@ private let november = LocalDay(year: 2026, month: 11, day: 1)
     #expect(loads == 1) // the rescan never downloads the body again
 }
 
+@MainActor @Test func aCardPeriodRunsToItsClosingDay() throws {
+    func day(_ y: Int, _ m: Int, _ d: Int) -> LocalDay { LocalDay(year: y, month: m, day: d) }
+    let december = day(2026, 12, 1)
+    #expect(december.periodDays(closing: 13) == day(2026, 11, 14)..<day(2026, 12, 14))
+    #expect(december.periodDays(closing: LocalDay.calendarMonths) == december..<day(2027, 1, 1))
+    #expect(day(2027, 1, 1).periodDays(closing: 13) == day(2026, 12, 14)..<day(2027, 1, 14))
+    // Every day belongs to one period, the one whose days hold it, short months and leap years included.
+    for closing in 1...31 {
+        for d in (0..<800).map({ day(2027, 1, 1).adding(days: $0) }) where !d.period(closing: closing).periodDays(closing: closing).contains(d) {
+            Issue.record("\(d) isn't in its period, closing \(closing)")
+        }
+    }
+    let (store, _) = try makeImporter()
+    for d in [day(2026, 11, 13), day(2026, 11, 14), day(2026, 12, 13), day(2026, 12, 14)] {
+        store.context.insert(LedgerEntry(sourceKey: "\(d)", merchant: "Shop", category: nil, day: d, dayFromMessage: false,
+                                         amount: 1, currency: "TRY", orderID: nil, isRefund: false))
+    }
+    #expect(try store.entries(in: december, closing: 13).map(\.day) == ["2026-12-13", "2026-11-14"])
+    #expect(try store.entries(in: december).map(\.day) == ["2026-12-14", "2026-12-13"])
+}
+
 @MainActor @Test func samePriceSameDayDifferentMailsStaySeparate() async throws {
     let (store, importer) = try makeImporter()
     #expect(try await importer.importMessage(account: "a@x", id: "m1") { mail("m1") } == .added)

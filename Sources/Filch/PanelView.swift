@@ -87,7 +87,25 @@ extension Color {
     }
 }
 
+/// The day the user's months close on, picked in Settings: the card's closing day, or the calendar's.
+enum Closing {
+    static let key = "closingDay"
+    static var day: Int { UserDefaults.standard.object(forKey: key) as? Int ?? LocalDay.calendarMonths }
+}
+
 extension LocalDay {
+    /// The period that closes in this month: "December 2026", or a card's "14 Nov – 13 Dec 2026"; without the year
+    /// "December" or "14 Nov – 13 Dec".
+    func title(closing: Int, year: Bool = true) -> String {
+        guard closing < Self.calendarMonths else {
+            return date.formatted(year ? .dateTime.month(.wide).year() : .dateTime.month(.wide))
+        }
+        let days = periodDays(closing: closing), first = days.lowerBound.date, last = days.upperBound.adding(days: -1).date
+        if year { return (first..<last).formatted(.interval.day().month(.abbreviated).year()) }
+        // Not an interval: that adds the years back when the period crosses into a new one.
+        return [first, last].map { $0.formatted(.dateTime.day().month(.abbreviated)) }.joined(separator: "\u{2009}–\u{2009}")
+    }
+
     var date: Date {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = LocalDay.istanbul
@@ -130,8 +148,8 @@ struct MonthEntries<Content: View>: View {
     @Query private var entries: [LedgerEntry]
     private let content: ([LedgerEntry]) -> Content
 
-    init(_ month: LocalDay, @ViewBuilder content: @escaping ([LedgerEntry]) -> Content) {
-        _entries = Query(LedgerStore.monthDescriptor(month))
+    init(_ month: LocalDay, closing: Int, @ViewBuilder content: @escaping ([LedgerEntry]) -> Content) {
+        _entries = Query(LedgerStore.monthDescriptor(month, closing: closing))
         self.content = content
     }
 
@@ -150,7 +168,9 @@ struct PanelView: View {
     let openSettings: () -> Void
     @EnvironmentObject private var gmail: GmailConnection
     @EnvironmentObject private var sync: Sync
-    @State private var month = LocalDay(Date())
+    @AppStorage(Closing.key) private var closing = LocalDay.calendarMonths
+    @State private var today = LocalDay(Date()) // as of the last opening: the app runs for weeks
+    @State private var picked: LocalDay?        // nil: the current period, also once a new one starts
     @State private var pointerX: CGFloat?
     @State private var rates: [String: TCMB.Resolved] = [:]
     @State private var ratesAt: [String: Date] = [:]
@@ -165,9 +185,11 @@ struct PanelView: View {
         HangFromTop { paper }
     }
 
+    private var month: LocalDay { picked ?? today.period(closing: closing) }
+
     private var paper: some View {
-        MonthEntries(month) { entries in
-            Receipt(month: $month, entries: entries, large: $large, small: $small, rates: rates, rateFailed: rateFailed,
+        MonthEntries(month, closing: closing) { entries in
+            Receipt(month: Binding(get: { month }, set: { picked = $0 == today.period(closing: closing) ? nil : $0 }), entries: entries, large: $large, small: $small, rates: rates, rateFailed: rateFailed,
                     openDetails: openDetails, openSettings: openSettings, refresh: refresh)
         }
         .padding(.horizontal, 18)
@@ -178,13 +200,15 @@ struct PanelView: View {
         .overlay(ReceiptShape(pointerX: pointerX).stroke(.primary.opacity(0.1), lineWidth: 0.5))
         .onReceive(NotificationCenter.default.publisher(for: .panelPointer)) { // posted on every open
             pointerX = $0.object as? CGFloat
+            today = LocalDay(Date())
             Task { await refreshRate() }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
             NotificationCenter.default.post(name: .panelResized, object: nil) // rows came or went: refit
         }
         .task(id: Set([large, small])) { await refreshRate() } // a swap keeps the set: no download
-        .task(id: month) { await sync.importMonth(month) }      // picking a month imports it
+        .task(id: "\(month)|\(closing)") { await sync.importMonth(month) } // picking a month imports it
+        .onChange(of: closing) { picked = nil }
         .animation(reduceMotion ? .easeOut(duration: 0.12) : .smooth(duration: 0.35), value: byStore) // rows, paper, buttons
     }
 
@@ -237,7 +261,7 @@ private struct Receipt: View {
     let refresh: () async -> Void
     @EnvironmentObject private var gmail: GmailConnection
     @EnvironmentObject private var sync: Sync
-    @State private var files: (png: URL?, pdf: URL?) = (nil, nil)
+    @AppStorage(Closing.key) private var closing = LocalDay.calendarMonths
     @State private var choosingMonth = false
     static let byStoreKey = "panel.byStore"
     @AppStorage(byStoreKey) private var byStore = false
@@ -249,7 +273,7 @@ private struct Receipt: View {
 
     /// A month's first scan, before any of its receipts has landed. Rows take over as soon as one does.
     private var showsFirstScan: Bool {
-        sync.current == month.monthStart && entries.isEmpty && !sync.scanned.contains(month.monthStart.description)
+        sync.current == month && entries.isEmpty && !sync.scanned.contains(month.description)
     }
 
     private var total: MonthTotal { MonthTotal(entries) }
@@ -257,7 +281,7 @@ private struct Receipt: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(month.date, format: .dateTime.month(.wide).year())
+                Text(month.title(closing: closing))
                     .font(.system(size: 15, weight: .medium))
                 Spacer()
                 if !entries.isEmpty { groupButton }
@@ -275,7 +299,7 @@ private struct Receipt: View {
             Divider().padding(.vertical, 12)
 
             if showsFirstScan {
-                FirstScan(label: "Reading \(month.date.formatted(.dateTime.month(.wide))) receipts")
+                FirstScan(label: "Reading \(month.title(closing: closing, year: false)) receipts")
             } else if entries.isEmpty {
                 Text(gmail.email == nil ? "No payments yet." : "No payments this month.")
                     .foregroundStyle(.secondary).padding(.vertical, 6)
@@ -334,7 +358,7 @@ private struct Receipt: View {
                     .keyboardShortcut("r", modifiers: .command)
                     .help("Refresh (⌘R)")
                     .disabled(scanning)
-                shareMenu
+                ShareMenu(month: month, entries: entries).menuIndicator(.hidden).fixedSize().help("Share this month")
             }
             .buttonStyle(PaperButton())
             .menuStyle(.button) // Share is a menu: same look as its neighbours
@@ -346,7 +370,7 @@ private struct Receipt: View {
                     Color.clear.contentShape(Rectangle()) // a click anywhere else on the receipt closes it
                         .onTapGesture { showMonths(false) }
                         .accessibilityHidden(true)
-                    MonthMenu(month: $month, close: { showMonths(false) })
+                    MonthMenu(month: $month, closing: closing, close: { showMonths(false) })
                         .padding(.top, 24) // under the chevron; the menu swells out of it
                         .padding(.bottom, -8) // past the buttons: ending level with them, its round corner let one peek out
                         .transition(PaperMenu.transition(from: .topTrailing, reduceMotion: reduceMotion))
@@ -356,9 +380,6 @@ private struct Receipt: View {
             .geometryGroup() // a closing menu stays put while the panel resizes to the picked month
         }
         .onReceive(NotificationCenter.default.publisher(for: .panelPointer)) { _ in choosingMonth = false } // reopen: closed
-        .task(id: "\(month)|\(entries.count)|\(total.net)|\(total.pending)") {
-            files = Export.files(month: month, entries: entries)
-        }
     }
 
     /// Up to this many payments the receipt just gets longer; past it the list scrolls, cut mid-row to show there's
@@ -438,23 +459,11 @@ private struct Receipt: View {
         .buttonStyle(.plain)
         .help("Choose month")
         .accessibilityLabel("Choose month")
-        .accessibilityValue(Text(month.date, format: .dateTime.month(.wide).year()))
+        .accessibilityValue(month.title(closing: closing))
     }
 
     private func showMonths(_ show: Bool) {
         withAnimation(PaperMenu.animation(opening: show, reduceMotion: reduceMotion)) { choosingMonth = show }
-    }
-
-    private var shareMenu: some View {
-        Menu {
-            if let png = files.png { ShareLink("Share Image", item: png) }
-            if let pdf = files.pdf { ShareLink("Share PDF Report", item: pdf) }
-        } label: {
-            Label("Share", systemImage: "square.and.arrow.up")
-        }
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Share this month")
     }
 
     /// The month's TRY total in `code`, at the latest TCMB rate (cross rates go through TRY).
@@ -555,13 +564,13 @@ private struct CountUp: View {
 /// Hover or arrow keys move a sliding highlight; Return picks, Escape closes. Scrolls when the receipt is short.
 private struct MonthMenu: View {
     @Binding var month: LocalDay
+    let closing: Int
     let close: () -> Void
 
-    private let months = (0..<12).map { LocalDay(Calendar.current.date(byAdding: .month, value: -$0, to: Date())!) }
-
     var body: some View {
-        PaperMenu(label: "Months", titles: months.map { $0.date.formatted(.dateTime.month(.wide).year()) },
-                  selected: months.firstIndex { $0.monthStart == month.monthStart }, width: 180,
+        let now = LocalDay(Date()).period(closing: closing), months = (0..<12).map { now.adding(months: -$0) }
+        PaperMenu(label: "Months", titles: months.map { $0.title(closing: closing) }, selected: months.firstIndex(of: month),
+                  width: closing < LocalDay.calendarMonths ? 230 : 180, // "14 Dec 2025 – 13 Jan 2026"
                   pick: { month = months[$0] }, close: close)
     }
 }

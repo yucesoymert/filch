@@ -36,10 +36,8 @@ public enum Receipts {
     /// misread number never reaches the ledger, and isn't below any item's price, so one line of a
     /// several-item receipt isn't taken for its total. The amount itself is parsed here, not by the model.
     public static func checked(_ f: Fields, in message: MailMessage) -> ParsedReceipt? {
-        let squash = { (s: String) in s.filter { !$0.isWhitespace } }
         let merchant = f.merchant.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard f.isPayment, !merchant.isEmpty, !squash(f.total).isEmpty,
-              squash(message.text).contains(squash(f.total)) else { return nil }
+        guard f.isPayment, !merchant.isEmpty, states(f.total, in: message.text) else { return nil }
         let code = f.currency.uppercased()
         let bare = capture(#"([0-9][0-9.,]*[0-9]|[0-9])"#, in: f.total).flatMap(normalizeNumber)
         guard let total = parseAmount(f.total)
@@ -48,13 +46,24 @@ public enum Receipts {
               !f.itemPrices.contains(where: { parseAmount($0).map { $0.currency == total.currency && $0.amount > total.amount } ?? false })
         else { return nil }
         let orderID = f.orderID.trimmingCharacters(in: .whitespacesAndNewlines)
-        return ParsedReceipt(merchant: merchant, amount: total.amount, currency: total.currency, day: LocalDay(key: f.date),
+        let day = LocalDay(key: f.date).flatMap { valid($0.year, $0.month, $0.day) }
+        return ParsedReceipt(merchant: merchant, amount: total.amount, currency: total.currency, day: day,
                              orderID: orderID.isEmpty ? nil : orderID, isRefund: f.isRefund,
                              category: f.category.isEmpty ? nil : f.category)
     }
 
+    /// True if `text` has `total` as a whole amount, whatever the spacing: "59,99 TL" isn't in "159,99 TL" or
+    /// "1.059,99 TL", nor "₺1.007" in "₺1.007,98".
+    static func states(_ total: String, in text: String) -> Bool {
+        let chars = total.filter { !$0.isWhitespace }
+        guard let first = chars.first, let last = chars.last else { return false }
+        let amount = chars.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: #"\s*"#)
+        let pattern = (first.isNumber ? #"(?<![0-9]|[0-9][.,])"# : "") + amount + (last.isNumber ? "(?![0-9]|[.,][0-9])" : "")
+        return text.range(of: pattern, options: .regularExpression) != nil
+    }
+
     public static func parse(_ message: MailMessage) -> ParsedReceipt? {
-        if message.fromAddress.hasSuffix("apple.com") { return apple(message) }
+        if ["@apple.com", ".apple.com"].contains(where: message.fromAddress.hasSuffix) { return apple(message) } // not notapple.com
         return nil
     }
 
@@ -91,7 +100,7 @@ public enum Receipts {
     /// they are money spent. ponytail: tuned on one bank's layout (QNB); another bank's may need its own pattern.
     /// `ocr` is the page text as OCR read it, used only to restore names (`statementName`).
     public static func statement(_ text: String, ocr: [String] = []) -> [StatementLine]? {
-        let line = #"^(\d{2})[./](\d{2})[./](\d{4})\s+(.+?)\s+(-?[0-9][0-9.,]*[0-9])(?:\s+(\d+)/(\d+))?\s*$"#
+        let line = #"^(\d{2})[./](\d{2})[./](\d{4})\s+(.+?)\s+(-?[0-9][0-9.,]*[0-9])(?:\s+(\d{1,2})/(\d{1,2}))?\s*$"#
         let foreign = #"\((USD|EUR|GBP)\s+([0-9][0-9.,]*)\)"#
         var lines: [StatementLine] = [], seen: [String: Int] = [:]
         var dated = 0

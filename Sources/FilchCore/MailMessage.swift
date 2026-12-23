@@ -71,11 +71,17 @@ public struct MailMessage: Sendable {
     /// Table cells become spaces and rows become lines, so "TOTAL | ₺49,99" stays on one line.
     public static func text(fromHTML html: String) -> String {
         var s = html
+        if let head = s.range(of: #"(?i)<head\b[^<>]*>"#, options: .regularExpression),
+           let end = s.range(of: "</head>", options: .caseInsensitive, range: head.upperBound..<s.endIndex) {
+            s.replaceSubrange(head.lowerBound..<end.upperBound, with: " ")
+        }
+        // Every pattern must stay linear on hostile mail: no match may scan to the end of the text and then fail, or
+        // a few KB of unclosed tags freeze the app. So a tag stops at the next "<", and an unclosed style runs to the end.
         for (pattern, replacement) in [
-            (#"(?is)<(script|style|head)\b[^>]*>.*?</\1>"#, " "),
+            (#"(?is)<(script|style)\b[^<>]*>.*?(?:</\1>|\z)"#, " "),
             (#"(?i)<br\s*/?>|</(p|div|tr|li|h[1-6]|table|title)>"#, "\n"),
             (#"(?i)</t[dh]>"#, " "),
-            (#"<[^>]+>"#, ""),
+            (#"<[^<>]+>"#, ""),
         ] { s = s.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression) }
         s = decodeEntities(s)
         return s.split(separator: "\n", omittingEmptySubsequences: false)
@@ -86,16 +92,20 @@ public struct MailMessage: Sendable {
     }
 
     private static func decodeEntities(_ s: String) -> String {
-        let named = ["&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'", "&apos;": "'"]
-        var out = s
-        for (entity, char) in named { out = out.replacingOccurrences(of: entity, with: char) }
-        let regex = try! NSRegularExpression(pattern: "&#(x?)([0-9a-fA-F]+);")
-        for match in regex.matches(in: out, range: NSRange(out.startIndex..., in: out)).reversed() {
-            let ns = out as NSString
+        let ns = s as NSString, regex = try! NSRegularExpression(pattern: "&#(x?)([0-9a-fA-F]+);")
+        var out = "", copied = 0 // one pass: replacing in place is quadratic in the number of entities
+        for match in regex.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
             let hex = ns.substring(with: match.range(at: 1)) == "x"
             guard let code = UInt32(ns.substring(with: match.range(at: 2)), radix: hex ? 16 : 10),
-                  let scalar = Unicode.Scalar(code), let range = Range(match.range, in: out) else { continue }
-            out.replaceSubrange(range, with: String(Character(scalar)))
+                  let scalar = Unicode.Scalar(code) else { continue }
+            out += ns.substring(with: NSRange(location: copied, length: match.range.location - copied))
+            out.unicodeScalars.append(scalar)
+            copied = NSMaxRange(match.range)
+        }
+        out += ns.substring(from: copied)
+        for (entity, char) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&apos;", "'"),
+                               ("&amp;", "&")] { // last, so "&amp;lt;" stays the text "&lt;"
+            out = out.replacingOccurrences(of: entity, with: char)
         }
         return out
     }

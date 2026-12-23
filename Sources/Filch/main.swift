@@ -8,7 +8,8 @@ import SwiftUI
 
 final class ReceiptPanel: NSPanel {
     override var canBecomeKey: Bool { true }
-    override func cancelOperation(_ sender: Any?) { orderOut(nil) } // Escape
+    var onEscape: () -> Void = {}
+    override func cancelOperation(_ sender: Any?) { onEscape() } // Escape
 }
 
 @MainActor
@@ -38,9 +39,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         sync = Sync(store: store, gmail: gmail)
         Task { // this month, then last month (receipts that arrive late). ponytail: scheduled sync is phase 3
-            let now = LocalDay(Date())
+            let now = LocalDay(Date()).period(closing: Closing.day)
             await sync.importMonth(now)
-            await sync.importMonth(now.monthStart.adding(days: -1))
+            await sync.importMonth(now.adding(months: -1))
         }
 
         statusItem.button?.image = MenuBarIcon.image
@@ -50,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         panel = ReceiptPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                              backing: .buffered, defer: true)
+        panel.onEscape = { [weak self] in self?.closePanel() }
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true

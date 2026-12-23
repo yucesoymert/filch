@@ -9,7 +9,8 @@ import SwiftUI
 struct DetailsView: View {
     @Query(sort: [SortDescriptor(\LedgerEntry.day, order: .reverse), SortDescriptor(\LedgerEntry.createdAt, order: .reverse)])
     private var all: [LedgerEntry]
-    @State private var month: LocalDay? = LocalDay(Date()).monthStart
+    @AppStorage(Closing.key) private var closing = LocalDay.calendarMonths
+    @State private var month: LocalDay? = LocalDay(Date()).period(closing: Closing.day)
     @State private var store: String? // nil = every store
     @AppStorage("archiveWidth") private var archiveWidth = 240.0
     @AppStorage("archiveWideWidth") private var lastWide = 240.0 // where the sidebar button opens it back to
@@ -25,15 +26,15 @@ struct DetailsView: View {
     }
 
     var body: some View {
-        var byMonth = Dictionary(grouping: all) { $0.localDay.monthStart }
-        let now = LocalDay(Date()).monthStart
+        var byMonth = Dictionary(grouping: all) { $0.localDay.period(closing: closing) }
+        let now = LocalDay(Date()).period(closing: closing)
         if byMonth[now] == nil { byMonth[now] = [] } // this month is always there, payments or not
 
         let width = Self.snap(archiveWidth)
         let shown = byMonth.mapValues { Self.filter($0, store: store) } // months stay listed, even with no match
         return HStack(spacing: 0) {
             VStack(spacing: 0) {
-                Archive(byMonth: shown, selection: $month, compact: width == Self.rail)
+                Archive(byMonth: shown, closing: closing, selection: $month, compact: width == Self.rail)
                 Button(action: toggleArchive) {
                     Image(systemName: "sidebar.left").font(.system(size: 15)).frame(width: 32, height: 32).contentShape(Rectangle())
                 }
@@ -63,6 +64,7 @@ struct DetailsView: View {
             .padding([.top, .bottom, .trailing], 8)
         }
         .background(theme.rail)
+        .onChange(of: closing) { month = LocalDay(Date()).period(closing: closing) }
         .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: width)
         .frame(minWidth: 900, minHeight: 560)
     }
@@ -116,6 +118,7 @@ extension DetailsView {
 /// ↑↓ move the selection.
 private struct Archive: View {
     let byMonth: [LocalDay: [LedgerEntry]]
+    let closing: Int
     @Binding var selection: LocalDay?
     let compact: Bool
     @State private var hovered: LocalDay?
@@ -158,10 +161,11 @@ private struct Archive: View {
                         .fill(selected ? Theme.brand : .primary.opacity(hovered == m ? 0.1 : 0.06)))
                 if !compact {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(m.date, format: .dateTime.month(.wide)).fontWeight(.medium).lineLimit(1)
+                        Text(m.title(closing: closing, year: false)).fontWeight(.medium).lineLimit(1)
+                            .font(closing < LocalDay.calendarMonths ? .callout : .body).minimumScaleFactor(0.85) // "14 Nov – 13 Dec" fits
                         Text("^[\(entries.count) payment](inflect: true)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 0)
                     if total.pending > 0 { Image(systemName: "clock").font(.caption).foregroundStyle(.secondary) }
                     Text(shortLira(total.net)).font(.callout.weight(.semibold)).monospacedDigit().fixedSize()
                         .foregroundStyle(selected ? .primary : .secondary)
@@ -174,8 +178,8 @@ private struct Archive: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 ? m : (hovered == m ? nil : hovered) }
-        .help(compact ? "\(m.date.formatted(.dateTime.month(.wide).year())) · \(entries.count) · \(total.net.formatted(.currency(code: "TRY")))" : "")
-        .accessibilityLabel("\(m.date.formatted(.dateTime.month(.wide).year())), \(entries.count) payments, \(total.net.formatted(.currency(code: "TRY")))")
+        .help(compact ? "\(m.title(closing: closing)) · \(entries.count) · \(total.net.formatted(.currency(code: "TRY")))" : "")
+        .accessibilityLabel("\(m.title(closing: closing)), \(entries.count) payments, \(total.net.formatted(.currency(code: "TRY")))")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -241,6 +245,7 @@ private struct MonthDetail: View {
     @State private var choosingStore = false
     @State private var storeLit = false
     @State private var receiptLit = false
+    @AppStorage(Closing.key) private var closing = LocalDay.calendarMonths
     @AppStorage(ChartPalette.key) private var palette = ChartPalette.vivid
     @AppStorage(CategoryRules.key) private var rules = CategoryRules()
     @AppStorage(DarkTheme.key) private var theme = DarkTheme.dark
@@ -258,7 +263,6 @@ private struct MonthDetail: View {
         guard other != nil, let rate, rate.rate > 0 else { return nil }
         return Money.round(value / rate.rate, scale: 2)
     }
-    @State private var files: (png: URL?, pdf: URL?) = (nil, nil)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let ring = 0.64 // inner radius of the donut, as a share of the outer one
@@ -275,14 +279,14 @@ private struct MonthDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline) { // the sources sit on the title's baseline
-                    Text(month.date, format: .dateTime.month(.wide).year())
+                    Text(month.title(closing: closing, year: closing == LocalDay.calendarMonths)).lineLimit(1) // a card period is long; the sidebar has its year
                         .font(.system(size: 26, weight: .bold)).layoutPriority(1) // a long store name gives way first
                     if !sources.isEmpty {
                         Text(sources).font(.system(size: 11, weight: .light)).foregroundStyle(Theme.brand).lineLimit(1)
                             .accessibilityLabel("From \(sources)")
                     }
                     Spacer()
-                    HStack(spacing: 8) { receiptButton; storeButton }
+                    HStack(spacing: 8) { receiptButton; storeButton }.layoutPriority(0.5) // whole before the sources get room
                 }
                 if entries.isEmpty {
                     Text(sync.current == month && whole.isEmpty ? "Reading this month's receipts…"
@@ -366,20 +370,12 @@ private struct MonthDetail: View {
                 }
                 .help("Refresh this month from Gmail")
                 .disabled(scanning)
-                Menu {
-                    if let png = files.png { ShareLink("Share Image", item: png) }
-                    if let pdf = files.pdf { ShareLink("Share PDF Report", item: pdf) }
-                } label: {
-                    Label("Share", systemImage: "square.and.arrow.up")
-                }
+                ShareMenu(month: month, entries: whole)
                 .help("Share this month (all stores)")
                 .disabled(whole.isEmpty)
             }
         }
         .task(id: other) { rate = nil; if let other { rate = try? await RateBook().resolve(other, on: LocalDay(Date())) } }
-        .task(id: "\(month)|\(whole.count)|\(MonthTotal(whole).net)|\(MonthTotal(whole).pending)") {
-            files = Export.files(month: month, entries: whole)
-        }
     }
 
     /// Picker URLs can be security-scoped; asking for access is harmless when they aren't.
