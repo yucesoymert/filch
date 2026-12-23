@@ -203,6 +203,47 @@ private let november = LocalDay(year: 2026, month: 11, day: 1)
     #expect(try importer.dropDuplicates() == 0)       // the next sync doesn't take the second one too
 }
 
+@MainActor @Test func installmentsCountInsteadOfTheShopsMail() async throws {
+    let (store, importer) = try makeImporter()
+    let october = LocalDay(year: 2026, month: 10, day: 1), december = LocalDay(year: 2026, month: 12, day: 1)
+    func add(_ id: String, _ amount: String, _ day: LocalDay) {
+        store.context.insert(LedgerEntry(sourceKey: id, merchant: "H&M", category: nil, day: day, dayFromMessage: true,
+                                         amount: Decimal(string: amount)!, currency: "TRY", orderID: nil, isRefund: false))
+        store.context.insert(MailSource(key: id, outcome: "imported"))
+    }
+    func statement(_ lines: String, ocr: [String] = []) async throws {
+        _ = try await importer.importStatement(#require(Receipts.statement(lines + "\n01/01/2026 deme -1.00\n02/01/2026 deme -1.00", ocr: ocr)))
+    }
+    let ordered = october.adding(days: 15)
+    add("a@x|order", "1739.92", ordered)
+    add("a@x|other", "1741.00", ordered)                  // over a lira off: another purchase
+    try await statement("16/10/2026 shop.example 580.02 1/3")
+    #expect(try importer.dropDuplicates() == 1)
+    #expect(try Set(store.entries(in: october).map(\.originalAmount)) == [Decimal(string: "580.02")!, 1741])
+    add("a@x|twin", "1739.92", ordered.adding(days: 1))   // the same basket again, paid otherwise
+    try await statement("16/10/2026 shop.example 579.95 2/3")
+    #expect(try importer.dropDuplicates() == 0)           // the first purchase has already cancelled its mail
+    #expect(try store.entries(in: november).map(\.originalAmount) == [Decimal(string: "579.95")!])
+    #expect(try store.isProcessed("a@x|order"))
+
+    // A mail four days before the card's line is the same payment; the nearest match still goes first.
+    add("a@x|prime", "69.9", december.adding(days: 1))
+    try await statement("06/12/2026 POD UM PRIME 69.90")
+    #expect(try importer.dropDuplicates() == 1)
+
+    // Read again, a line gets a better name and never loses letters.
+    try await statement("20/12/2026 POD UM PARK 5.00")
+    let name = { try store.entries(in: december).first { $0.originalAmount == 5 }?.merchant }
+    #expect(try name() == "Pod Um Park")
+    try await statement("20/12/2026 POD UM PARK 5.00", ocr: ["PODIUM PARK"])
+    #expect(try name() == "Podium Park")
+    try await statement("20/12/2026 POD UM PARK 5.00", ocr: ["PODYUM PARK"])
+    #expect(try name() == "Podyum Park")
+    try await statement("20/12/2026 POD UM PARK 5.00", ocr: ["PODŞUM PARK"])
+    for worse in [[], ["PODSUM PARK"]] { try await statement("20/12/2026 POD UM PARK 5.00", ocr: worse) }
+    #expect(try name() == "Podşum Park")
+}
+
 @MainActor @Test func anAppleStatementLineMatchesItsReceiptWithTheBanksFee() throws {
     let (store, importer) = try makeImporter()
     func add(_ id: String, _ merchant: String, _ amount: String, day: Int, order: String? = nil) {

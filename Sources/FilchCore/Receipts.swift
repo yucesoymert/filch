@@ -95,8 +95,8 @@ public enum Receipts {
 
     /// The purchases on a card statement's text, or nil when it isn't one (fewer than three dated amount lines).
     /// A line is "dd/mm/yyyy DESCRIPTION 1,234.56 [2/3]". An installment counts in its own month: purchase day plus
-    /// one month per installment before it. Negative lines are refunds only when they say so ("iade", "iptal");
-    /// the rest are payments to the card, not spending, and are skipped. Interest and taxes (BSMV, KKDF) count:
+    /// one month per installment before it. Negative lines are refunds when they say so ("iade", "iptal") or are an
+    /// installment given back; the rest are payments to the card, not spending, and are skipped. Interest and taxes (BSMV, KKDF) count:
     /// they are money spent. ponytail: tuned on one bank's layout (QNB); another bank's may need its own pattern.
     /// `ocr` is the page text as OCR read it, used only to restore names (`statementName`).
     public static func statement(_ text: String, ocr: [String] = []) -> [StatementLine]? {
@@ -106,13 +106,16 @@ public enum Receipts {
         var dated = 0
         for raw in text.split(separator: "\n") {
             guard let g = captures(line, in: String(raw)), g.count >= 5, let d = Int(g[0]), let m = Int(g[1]), let y = Int(g[2]),
-                  let purchased = valid(y, m, d), var value = normalizeNumber(g[4]) else { continue }
+                  var purchased = valid(y, m, d), var value = normalizeNumber(g[4]) else { continue }
             dated += 1
             var text = g[3].trimmingCharacters(in: .whitespaces)
             let isRefund = value < 0
             let says = { (word: String) in text.range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
-            if isRefund && !["iade", "iptal", "refund"].contains(where: says) { continue } // IADE, İADE, iade
+            if isRefund && g.count < 7 && !["iade", "iptal", "refund"].contains(where: says) { continue } // IADE, İADE, iade
             value = abs(value)
+            // An installment given back starts with the day of the refund ("20260715SHOP"); the line's own date is another.
+            if let given = captures(#"^(20\d{2})(\d{2})(\d{2})\D"#, in: text)?.compactMap({ Int($0) }), given.count == 3,
+               let day = valid(given[0], given[1], given[2]) { purchased = day }
             var currency = "TRY"
             if let f = captures(foreign, in: text), f.count == 2, let original = normalizeNumber(f[1]) {
                 (currency, value) = (f[0], original)
@@ -133,8 +136,13 @@ public enum Receipts {
     /// Some banks' PDFs lose Turkish letters in their text ("POD UM PARK P LAV", "Alı veri faizi") while the page
     /// shows them. An OCR line restores them only if every letter the PDF kept matches it, with at most two characters
     /// in each gap; otherwise the PDF's text stays. All-caps names then get title case; taxes say what they are.
+    /// The fast OCR, which knows no Turkish, reads İ as "i" amid capitals; any other small letter there is a misreading.
     public static func statementName(_ raw: String, ocr: [String]) -> String {
-        let gaps = raw.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: ".{0,2}")
+        let clean = { (s: String) in s.replacingOccurrences(of: bankNotes, with: "", options: .regularExpression) }
+        let raw = clean(raw), caps = !raw.contains(where: \.isLowercase)
+        let ocr = ocr.map { caps ? clean($0).replacingOccurrences(of: "i", with: "I") : clean($0) }
+        let gaps = raw.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }
+            .joined(separator: caps ? #"[^\p{Ll}]{0,2}"# : ".{0,2}")
         let pattern = "^\\s*" + gaps + "\\s*$"
         var name = ocr.first { $0.range(of: pattern, options: .regularExpression) != nil }?
             .trimmingCharacters(in: .whitespaces) ?? raw
@@ -145,7 +153,9 @@ public enum Receipts {
         return name
     }
 
-    private static let statementFees = ["BSMV": "BSMV (faiz vergisi)", "KKDF": "KKDF (faiz fonu)"]
+    /// What the bank glues to a shop's name: the day of a refund ("20261213hm.com"), the card before a renewal.
+    private static let bankNotes = #"^20\d{6}(?=\D)|-eski kart\s*$"#
+    private static let statementFees = ["BSMV": "BSMV (faiz vergisi)", "KKDF": "KKDF (faiz fonu)", "ALI VERI FAIZI": "Alışveriş faizi"]
 
     // MARK: - Amounts
 

@@ -54,6 +54,7 @@ public enum SchemaV1: VersionedSchema {
         @Attribute(.unique) public var key: String
         public var outcome: String           // "imported" | "unparsed" | "duplicate" (of another mail's payment)
                                              // | "duplicate:<mail key>" (a receipt file's line Gmail already has)
+                                             // | "duplicate:<purchase>" (a mail whose installments a statement has)
                                              // | "held:<HeldReceipt>" (waits for the user) | "dismissed" (by the user)
         public var parserVersion: Int
         public var processedAt: Date
@@ -251,12 +252,23 @@ public final class Importer {
     }
 
     /// Adds a card statement's purchases, each once ever: a line already in the ledger from any export of the
-    /// statement is skipped. Returns how many were new. `dropDuplicates` then removes the ones Gmail already has.
+    /// statement is skipped, but its name is read again: text recognition can fail one day and work the next.
+    /// Returns how many were new. `dropDuplicates` then removes the ones Gmail already has.
     public func importStatement(_ lines: [Receipts.StatementLine]) async throws -> Int {
         var added = 0
         for line in lines {
             let key = "\(Self.fileAccount)|statement|\(line.key)"
-            if try store.isProcessed(key) { continue }
+            if try store.isProcessed(key) {
+                let known = try store.context.fetch(FetchDescriptor<LedgerEntry>(predicate: #Predicate { $0.sourceKey == key })).first
+                // Never for a name with letters missing, or with an S where the known one has its Ş.
+                let letters = { (name: String) in
+                    Receipts.statementName(name, ocr: []).filter(\.isLetter).reduce(0) { $0 + ($1.isASCII ? 1 : 2) }
+                }
+                if let known, known.merchant != line.merchant, letters(line.merchant) >= letters(known.merchant) {
+                    known.merchant = line.merchant
+                }
+                continue
+            }
             let entry = LedgerEntry(sourceKey: key, merchant: line.merchant, category: nil, day: line.day, dayFromMessage: false,
                                     amount: line.amount, currency: line.currency, orderID: nil, isRefund: line.isRefund)
             await applyRate(to: entry, day: line.day, amount: line.amount)
@@ -304,8 +316,23 @@ public final class Importer {
         // A dropped line remembers its mail ("duplicate:<mail key>"), so the mail can't cancel another line next time.
         let paired = Set(try store.context.fetch(FetchDescriptor<MailSource>(predicate: #Predicate { $0.outcome.starts(with: "duplicate:") }))
             .map { $0.outcome.dropFirst("duplicate:".count) })
-        var mails = paid.filter { !isFile($0) && !paired.contains(Substring($0.sourceKey)) }
+        var mails = paid.filter { !isFile($0) && !paired.contains(Substring($0.sourceKey)) && !copies.contains($0) }
         var outcome: [String: String] = [:]
+        // A shop mails the whole price of a purchase the card pays in installments. Those count, each in its own month,
+        // so the mail goes: one mail per purchase, whichever of its installments comes first.
+        var settled = Set(paired.map(String.init))
+        for line in paid {
+            guard let buy = Self.installments(line), !settled.contains(buy.id) else { continue }
+            let days = buy.day.adding(days: -5).description...buy.day.adding(days: 5).description
+            let whole = line.originalAmount * Decimal(buy.count), rounding = Decimal(buy.count) / 10 // 580.02, then 579.95
+            guard let i = mails.firstIndex(where: {
+                days.contains($0.day) && $0.currency == line.currency && abs($0.originalAmount - whole) <= rounding
+            }) else { continue }
+            let mail = mails.remove(at: i)
+            outcome[mail.sourceKey] = "duplicate:" + buy.id
+            settled.insert(buy.id)
+            copies.append(mail)
+        }
         // Apple's TRY receipts reach the card statement about 5.5% higher ("APPLE.COM/BILL" 179.65 for a 169.99
         // receipt): an App Store line also matches an Apple receipt (order "MXL…") it exceeds by up to 8%. Exact
         // matches pair first, so a fee match never takes the mail an exact line needed.
@@ -315,9 +342,10 @@ public final class Importer {
             file.merchant.localizedCaseInsensitiveContains("apple.com/bill") && isAppleMail(m) // not Apple's own stores
                 && file.originalAmount >= m.originalAmount && file.originalAmount <= m.originalAmount * Decimal(string: "1.08")!
         }
-        for same in [exact, withFee] {
+        // A card payment can post days later. The nearest matches go first, so a wide one never takes their mail.
+        for (same, reach) in [(exact, 3), (withFee, 3), (exact, 5)] {
             for file in paid where isFile(file) && !copies.contains(file) {
-                let days = around(file, -3, 3) // a card payment can post days later
+                let days = around(file, -reach, reach)
                 guard let i = mails.firstIndex(where: { days.contains($0.day) && $0.currency == file.currency && same(file, $0) })
                 else { continue }
                 let mail = mails.remove(at: i)
@@ -335,6 +363,15 @@ public final class Importer {
         }
         try store.context.save()
         return copies.count
+    }
+
+    /// The purchase a statement's installment line is part of, the same for all its lines; nil for any other entry.
+    /// Read from the line's key: "file|statement|<purchase day>|<name>|<amount>|<currency>|2/3|<n>".
+    private static func installments(_ e: LedgerEntry) -> (id: String, day: LocalDay, count: Int)? {
+        let f = e.sourceKey.components(separatedBy: "|"), n = f.count
+        guard n >= 8, f[0] == fileAccount, f[1] == "statement", let day = LocalDay(key: f[2]),
+              let count = f[n - 2].split(separator: "/").last.flatMap({ Int($0) }), count > 1 else { return nil }
+        return ("\(f[0])|\(f[1])|\(f[2])|\(f[3..<(n - 4)].joined(separator: "|"))|\(count)|\(f[n - 1])", day, count)
     }
 
     /// TRY needs no rate. Foreign currency gets the TCMB rate of the payment day; on a network error the

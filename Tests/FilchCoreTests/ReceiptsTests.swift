@@ -154,15 +154,19 @@ func ignoresNumbersWithoutCurrency(input: String) {
     20/10/2026 CORNER CAFE 1 755.21
     14/10/2026 SOME AI SUB (USD 24.00) 1,221.42
     15/10/2026 STORE IADE -120.00
+    13/11/2026 20261113shop.example -693.30 1/3
+    10/09/2026 20260815OTHER SHOP 3-eski kart -50.00 3/3
     13/11/2026 BSMV 145.40
     ASIL KART Toplamı 32,822.75 3,762
     """
     let lines = try #require(Receipts.statement(text))
-    #expect(lines.map(\.merchant) == ["shop.example", "Corner Cafe 1", "Corner Cafe 1", "Some Ai Sub", "Store Iade", "BSMV (faiz vergisi)"])
+    #expect(lines.map(\.merchant) == ["shop.example", "Corner Cafe 1", "Corner Cafe 1", "Some Ai Sub", "Store Iade", "shop.example", "Other Shop 3", "BSMV (faiz vergisi)"])
     #expect(lines[0].day == LocalDay(year: 2026, month: 10, day: 20) && lines[0].amount == Decimal(string: "693.3"))
     #expect(lines[1].amount == Decimal(string: "755.21") && lines[1].key != lines[2].key) // two coffees stay two
     #expect(lines[3].currency == "USD" && lines[3].amount == 24)
     #expect(lines[4].isRefund && lines[4].amount == 120)
+    #expect(lines[5].isRefund && lines[5].amount == Decimal(string: "693.3")) // an installment given back, not a card payment
+    #expect(lines[6].isRefund && lines[6].day == LocalDay(year: 2026, month: 10, day: 15)) // two months after the refund
     #expect(Receipts.statement("Receipt\nTotal ₺49,99") == nil)
     _ = Receipts.statement("20/10/2026 SHOP 5.00 9223372036854775807/12") // no such month: skipped, not a crash
 }
@@ -174,4 +178,10 @@ func ignoresNumbersWithoutCurrency(input: String) {
     #expect(Receipts.statementName("FILE BADEMLI", ocr: ["FILE BADEMLİ X"]) == "File Bademli") // OCR disagrees: the PDF's text
     #expect(Receipts.statementName("KKDF", ocr: []) == "KKDF (faiz fonu)")
     #expect(Receipts.statementName("hm.com", ocr: []) == "hm.com")
+    #expect(Receipts.statementName("Alı veri faizi", ocr: []) == "Alışveriş faizi")
+    // The fast OCR: İ comes as "i"; a small letter anywhere else is a misread Ş or Ğ, so the PDF's text stays.
+    let fast = ["PODIUM PARK PiLAV", "KEMALPAfA OHT", "CORNER GAZi CAD 1-eski kart"]
+    #expect(Receipts.statementName("POD UM PARK P LAV", ocr: fast) == "Podium Park Pilav")
+    #expect(Receipts.statementName("KEMALPA A OHT", ocr: fast) == "Kemalpa A Oht")
+    #expect(Receipts.statementName("CORNER GAZ CAD 1-eski kart", ocr: fast) == "Corner Gazi Cad 1")
 }
