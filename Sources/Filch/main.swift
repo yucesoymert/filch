@@ -8,7 +8,8 @@ import SwiftUI
 
 final class ReceiptPanel: NSPanel {
     override var canBecomeKey: Bool { true }
-    override func cancelOperation(_ sender: Any?) { orderOut(nil) } // Escape
+    var onEscape: () -> Void = {}
+    override func cancelOperation(_ sender: Any?) { onEscape() } // Escape
 }
 
 @MainActor
@@ -50,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         panel = ReceiptPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                              backing: .buffered, defer: true)
+        panel.onEscape = { [weak self] in self?.closePanel() }
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true

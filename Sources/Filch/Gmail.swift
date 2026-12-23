@@ -134,14 +134,17 @@ final class GmailConnection: ObservableObject {
 
     /// Revokes Google's grant and forgets the client and token. Imported entries are kept.
     func disconnect() async {
+        var revoked = true
         if let refresh = Keychain.get("refreshToken").flatMap({ String(data: $0, encoding: .utf8) }) {
-            _ = try? await post(URL(string: "https://oauth2.googleapis.com/revoke")!, ["token": refresh])
+            do { _ = try await post(URL(string: "https://oauth2.googleapis.com/revoke")!, ["token": refresh]) } catch {
+                revoked = (error as? GmailError)?.errorDescription == "invalid_token" // Google had already ended it
+            }
         }
         forgetGrant()
         Keychain.delete("client")
         hasClient = false
         latest = nil
-        status = nil
+        status = revoked ? nil : "Disconnected on this Mac, but Google couldn't be reached to cancel Filch's access. Remove it at myaccount.google.com/permissions."
     }
 
     /// Spike check: proves the token works by reading the newest receipt-like message's headers.

@@ -236,12 +236,14 @@ public final class Importer {
         let paid = try store.context.fetch(FetchDescriptor<LedgerEntry>(predicate: #Predicate { !$0.isRefund }))
         let isProviders = { (e: LedgerEntry) in e.orderID?.range(of: #"^P\d{13}"#, options: .regularExpression) != nil }
         let receipts = paid.filter(isProviders)
+        // Days are compared first everywhere below: cheap strings that rule out nearly every pair before an amount is parsed.
+        let around = { (e: LedgerEntry, before: Int, after: Int) in
+            e.localDay.adding(days: before).description...e.localDay.adding(days: after).description
+        }
         var copies = paid.filter { mail in
-            mail.dayFromMessage && !isProviders(mail) && receipts.contains {
-                $0.currency == mail.currency && $0.originalAmount == mail.originalAmount
-                    && mail.day >= $0.localDay.adding(days: -1).description // order mails can beat midnight
-                    && mail.day <= $0.localDay.adding(days: 14).description
-            }
+            guard mail.dayFromMessage, !isProviders(mail) else { return false }
+            let days = around(mail, -14, 1), amount = mail.originalAmount // order mails can beat midnight
+            return receipts.contains { days.contains($0.day) && $0.currency == mail.currency && $0.originalAmount == amount }
         }
         // A receipt file the user added for a payment Gmail also has: the mail's entry stays, whichever came first.
         // ponytail: same currency only; a bank's TRY receipt of a dollar payment still counts twice (needs a review step).
@@ -263,11 +265,9 @@ public final class Importer {
         }
         for same in [exact, withFee] {
             for file in paid where isFile(file) && !copies.contains(file) {
-                guard let i = mails.firstIndex(where: {
-                    $0.currency == file.currency && same(file, $0)
-                        && $0.day >= file.localDay.adding(days: -3).description // a card payment can post days later
-                        && $0.day <= file.localDay.adding(days: 3).description
-                }) else { continue }
+                let days = around(file, -3, 3) // a card payment can post days later
+                guard let i = mails.firstIndex(where: { days.contains($0.day) && $0.currency == file.currency && same(file, $0) })
+                else { continue }
                 let mail = mails.remove(at: i)
                 outcome[file.sourceKey] = "duplicate:" + mail.sourceKey
                 copies.append(file)
