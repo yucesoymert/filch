@@ -34,17 +34,17 @@ final class Sync: ObservableObject {
     /// True at launch and after new payments: the check compares the whole ledger, so a scan that found nothing skips it.
     private var mayHaveDuplicates = true
 
-    /// Imports receipts that arrived during `month` (Istanbul days). Mail seen before is skipped without
-    /// downloading it, so running this again is cheap. Scans run one after another; asking for a month that is
-    /// already queued or running joins that scan. The scan is a Task owned by Sync, so closing the panel
+    /// Imports receipts that arrived during the period `month` (Istanbul days, see `LocalDay.period`). Mail seen before
+    /// is skipped without downloading it, so running this again is cheap. Scans run one after another; asking for a
+    /// month that is already queued or running joins that scan. The scan is a Task owned by Sync, so closing the panel
     /// (which re-runs the panel's tasks when it reopens) neither stops nor repeats it.
     func importMonth(_ month: LocalDay) async {
-        let key = month.monthStart.description
+        let closing = Closing.day, key = "\(month)|\(closing)"
         if let running = inFlight[key] { return await running.value }
         let previous = queue
         let task = Task {
             await previous?.value
-            await run(month.monthStart)
+            await run(month, closing: closing)
             inFlight[key] = nil
         }
         inFlight[key] = task
@@ -52,7 +52,7 @@ final class Sync: ObservableObject {
         await task.value
     }
 
-    private func run(_ month: LocalDay) async {
+    private func run(_ month: LocalDay, closing: Int) async {
         defer { // any month, with or without Gmail: an invoice can come weeks after its payment, and statement lines
             // added earlier still meet the receipts they duplicate
             if mayHaveDuplicates, (try? importer.dropDuplicates()) != nil { mayHaveDuplicates = false }
@@ -62,8 +62,8 @@ final class Sync: ObservableObject {
         running = true
         current = month
         defer { running = false; current = nil }
-        let after = Int(month.monthStart.start().timeIntervalSince1970)
-        let before = Int(month.nextMonthStart.start().timeIntervalSince1970)
+        let days = month.periodDays(closing: closing)
+        let after = Int(days.lowerBound.start().timeIntervalSince1970), before = Int(days.upperBound.start().timeIntervalSince1970)
         do {
             for id in try await gmail.messageIDs(matching: "\(Receipts.gmailQuery) after:\(after) before:\(before)") {
                 let outcome = try await importer.importMessage(account: account, id: id) { try await self.gmail.message(id) }
@@ -71,7 +71,7 @@ final class Sync: ObservableObject {
             }
             lastScan = Date()
             UserDefaults.standard.set(lastScan, forKey: "sync.lastScan")
-            scanned.insert(month.monthStart.description)
+            scanned.insert(month.description)
             UserDefaults.standard.set(Array(scanned), forKey: "sync.scannedMonths")
             problem = nil
         } catch {

@@ -127,13 +127,14 @@ public final class LedgerStore {
         return false
     }
 
-    /// Entries whose day falls in `month`, newest first.
-    public func entries(in month: LocalDay) throws -> [LedgerEntry] {
-        try context.fetch(Self.monthDescriptor(month))
+    /// Entries whose day falls in the period `month` (see `LocalDay.period`), newest first.
+    public func entries(in month: LocalDay, closing: Int = LocalDay.calendarMonths) throws -> [LedgerEntry] {
+        try context.fetch(Self.monthDescriptor(month, closing: closing))
     }
 
-    public static func monthDescriptor(_ month: LocalDay) -> FetchDescriptor<LedgerEntry> {
-        let from = month.monthStart.description, to = month.nextMonthStart.description
+    public static func monthDescriptor(_ month: LocalDay, closing: Int) -> FetchDescriptor<LedgerEntry> {
+        let days = month.periodDays(closing: closing)
+        let from = days.lowerBound.description, to = days.upperBound.description
         return FetchDescriptor(predicate: #Predicate { $0.day >= from && $0.day < to },
                                sortBy: [SortDescriptor(\.day, order: .reverse), SortDescriptor(\.createdAt, order: .reverse)])
     }

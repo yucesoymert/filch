@@ -52,6 +52,8 @@ The result is a calm, honest answer to "how much did I spend this month, and on 
 - **Opens the whole month.** Details (⇧⌘D) shows a chart by category, every payment on one long receipt, and a filter
   for a single store. The title says where the month came from ("Gmail + Statement"), and payments from a PDF carry a
   small tag. All your months wait in the sidebar; fold it away with ⌃⌘S.
+- **Follows your card.** Pick the day your statement closes in Settings, and every total, month and export runs from
+  statement to statement (14 Nov – 13 Dec) instead of by calendar month.
 - **Learns your categories.** A game filed under subscriptions? Click the category and pick another, or make your own.
   Filch moves every payment to that store, and remembers it for the next one.
 

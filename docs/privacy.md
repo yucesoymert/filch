@@ -1,6 +1,6 @@
 # Filch privacy policy
 
-Last updated: 19 December 2026
+Last updated: 24 December 2026
 
 Filch is a free, open-source Mac app that finds payment receipts in your Gmail, reads the receipts and card
 statements you add as PDFs, and adds them up. It runs entirely on
@@ -36,7 +36,7 @@ Everything below stays on your Mac.
 | For each PDF you add: a fingerprint (hash) of a receipt file, or for each statement line its date, description and amount, and which mail it matched if it was left out. This is how a PDF isn't added twice | same folder |
 | Your Google client file and the sign-in token | macOS Keychain |
 | Settings, your own categories, your Gmail address, and when and which months were scanned | the app's preferences |
-| The image and PDF of a month, prepared for the Share button | macOS's temporary folder |
+| The image or PDF of a month, made when you share it | macOS's temporary folder |
 
 The text of a mail or PDF is held in memory while it's read and then dropped. Filch doesn't save mail text or open mail attachments.
 

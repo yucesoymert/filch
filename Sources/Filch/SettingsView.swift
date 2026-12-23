@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var dropTargeted = false
     @AppStorage(Display.large) private var large = "TRY"
     @AppStorage(Display.small) private var small = "USD"
+    @AppStorage(Closing.key) private var closing = LocalDay.calendarMonths
     @AppStorage(DarkTheme.key) private var theme = DarkTheme.dark
     private let guide = URL(string: "https://github.com/yucesoymert/filch/blob/main/docs/gmail-setup.md")!
 
@@ -15,6 +16,18 @@ struct SettingsView: View {
         Form {
             Section("Appearance") {
                 Picker("Dark mode theme", selection: $theme) { ForEach(DarkTheme.allCases) { Text($0.title) } }
+            }
+            Section {
+                Picker("Statement closing day", selection: $closing) {
+                    Text("None (calendar month)").tag(LocalDay.calendarMonths)
+                    ForEach(1..<LocalDay.calendarMonths, id: \.self) { Text("Day \($0)").tag($0) }
+                }
+            } header: {
+                Text("Period")
+            } footer: {
+                footer(closing < LocalDay.calendarMonths
+                    ? "Now showing \(LocalDay(Date()).period(closing: closing).title(closing: closing)). The closing day is the last day of a period, as on a card statement."
+                    : "Pick your card's closing day to see spending by statement period instead.")
             }
             Section {
                 currencyPicker("Main currency", $large, other: small)
@@ -40,7 +53,7 @@ struct SettingsView: View {
                         Button("Connect Gmail…") {
                             Task {
                                 await gmail.connect()
-                                await sync.importMonth(LocalDay(Date())) // first import: this month
+                                await sync.importMonth(LocalDay(Date()).period(closing: closing)) // first import: this month
                             }
                         }
                         .keyboardShortcut(.defaultAction)
