@@ -10,10 +10,10 @@ public struct LocalDay: Hashable, Comparable, Sendable, CustomStringConvertible 
         (self.year, self.month, self.day) = (year, month, day)
     }
 
-    /// Parses the ledger key "2026-11-27".
+    /// Parses the ledger key "2026-11-27". Four-digit years only: the calendar has no date for year 999999.
     public init?(key: String) {
         let parts = key.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3, (1...12).contains(parts[1]), (1...31).contains(parts[2]) else { return nil }
+        guard parts.count == 3, (1...9999).contains(parts[0]), (1...12).contains(parts[1]), (1...31).contains(parts[2]) else { return nil }
         self.init(year: parts[0], month: parts[1], day: parts[2])
     }
 

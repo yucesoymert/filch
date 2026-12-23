@@ -18,7 +18,11 @@ enum Reader {
                 switch error as? LanguageModelSession.GenerationError {
                 // Too long stays unread rather than truncated: a cut-off receipt could make the model pick a
                 // line item as the total. ponytail: these go to the review queue (phase 3).
-                case .exceededContextWindowSize?, .guardrailViolation?: return nil
+                // The rest say no to this mail every time; thrown, they would stop each scan here, before the older mail.
+                // ponytail: macOS 27 has new error types, but only for apps linked against its SDK. `swift build` stamps
+                // the deployment target (14), so these still arrive; handle LanguageModelError if that changes.
+                case .exceededContextWindowSize?, .guardrailViolation?, .refusal?, .unsupportedLanguageOrLocale?, .decodingFailure?:
+                    return nil
                 default: throw ModelUnavailable()
                 }
             }
