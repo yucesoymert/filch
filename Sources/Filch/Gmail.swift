@@ -33,7 +33,8 @@ struct OAuthClient {
 }
 
 enum Keychain {
-    private static let service = "com.yucesoymert.filch"
+    /// The app's bundle ID. Tests run without it and get a service of their own, so they never touch the real sign-in.
+    private static let service = Bundle.main.bundleIdentifier == "com.yucesoymert.filch" ? "com.yucesoymert.filch" : "filch.tests"
 
     private static func query(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
@@ -65,7 +66,6 @@ final class GmailConnection: ObservableObject {
     @Published private(set) var email: String?
     @Published private(set) var busy = false
     @Published var status: String?
-    @Published private(set) var latest: String? // spike: the newest receipt-like message, "Sender — Subject"
 
     private var access: (token: String, expires: Date)?
     private var refreshing: Task<String, Error>?
@@ -121,7 +121,10 @@ final class GmailConnection: ObservableObject {
                 "redirect_uri": redirect, "grant_type": "authorization_code", "code_verifier": verifier,
             ])
             guard let refresh = json["refresh_token"] as? String else { throw GmailError("Google sent no refresh token.") }
-            Keychain.set(Data(refresh.utf8), "refreshToken")
+            // The client is saved again too: a new item trusts only Filch, whatever was let in to the old one.
+            guard Keychain.set(data, "client"), Keychain.set(Data(refresh.utf8), "refreshToken") else {
+                throw GmailError("Couldn't save the sign-in to the Keychain.")
+            }
             keep(json)
             let address = try await api("profile")["emailAddress"] as? String
             email = address ?? "Gmail"
@@ -143,29 +146,7 @@ final class GmailConnection: ObservableObject {
         forgetGrant()
         Keychain.delete("client")
         hasClient = false
-        latest = nil
         status = revoked ? nil : "Disconnected on this Mac, but Google couldn't be reached to cancel Filch's access. Remove it at myaccount.google.com/permissions."
-    }
-
-    /// Spike check: proves the token works by reading the newest receipt-like message's headers.
-    func fetchLatestReceipt() async {
-        busy = true
-        defer { busy = false }
-        do {
-            let q = "newer_than:60d -in:spam -in:trash -in:sent (category:purchases OR subject:(receipt OR invoice OR fatura OR makbuz OR dekont OR order))"
-            let list = try await api("messages?maxResults=1&q=\(q.addingPercentEncoding(withAllowedCharacters: .urlQueryValue)!)")
-            guard let id = (list["messages"] as? [[String: Any]])?.first?["id"] as? String else {
-                latest = "No receipt-like mail in the last 60 days."
-                return
-            }
-            let message = try await api("messages/\(id)?format=metadata&metadataHeaders=From&metadataHeaders=Subject")
-            let headers = ((message["payload"] as? [String: Any])?["headers"] as? [[String: String]]) ?? []
-            func header(_ name: String) -> String { headers.first { $0["name"] == name }?["value"] ?? "?" }
-            latest = "\(header("From")) — \(header("Subject"))"
-            status = nil
-        } catch {
-            status = error.localizedDescription
-        }
     }
 
     /// IDs of every message matching `query`, across all result pages.

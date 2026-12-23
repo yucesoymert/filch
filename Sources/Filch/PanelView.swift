@@ -213,8 +213,9 @@ struct PanelView: View {
     }
 
     private func refresh() async {
-        await refreshRate(force: true)
+        async let rates: () = refreshRate(force: true) // TCMB can take seconds: the scan doesn't wait for it
         await sync.importMonth(month)
+        await rates
     }
 
     /// Latest published TCMB selling rate for each shown currency (today's after 15:30, else the last bulletin).
