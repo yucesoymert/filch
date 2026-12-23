@@ -1,6 +1,6 @@
 import Foundation
 
-public struct ParsedReceipt: Equatable, Sendable {
+public struct ParsedReceipt: Equatable, Codable, Sendable {
     public var merchant: String
     public var amount: Decimal        // always positive; `isRefund` gives the sign
     public var currency: String       // ISO 4217

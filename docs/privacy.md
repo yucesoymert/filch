@@ -33,6 +33,7 @@ Everything below stays on your Mac.
 |---|---|
 | For each payment: merchant, date, amount, currency, category, order or invoice number, whether it's a refund, and the exchange rate used | `~/Library/Application Support/Filch` |
 | For each mail it has opened: your Gmail address, Gmail's ID for the message, and whether it was a receipt. This is how a mail isn't read twice | same folder |
+| For a receipt whose sender Gmail couldn't confirm: the sender's address and the payment, until you add or ignore it | same folder |
 | For each PDF you add: a fingerprint (hash) of a receipt file, or for each statement line its date, description and amount, and which mail it matched if it was left out. This is how a PDF isn't added twice | same folder |
 | Your Google client file and the sign-in token | macOS Keychain |
 | Settings, your own categories, your Gmail address, and when and which months were scanned | the app's preferences |

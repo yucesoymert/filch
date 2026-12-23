@@ -1,7 +1,7 @@
 import Foundation
 
 /// A calendar day in the report time zone (Europe/Istanbul by default), independent of the Mac's own zone.
-public struct LocalDay: Hashable, Comparable, Sendable, CustomStringConvertible {
+public struct LocalDay: Hashable, Comparable, Codable, Sendable, CustomStringConvertible {
     public let year: Int, month: Int, day: Int
 
     public static let istanbul = TimeZone(identifier: "Europe/Istanbul")!

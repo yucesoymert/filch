@@ -80,6 +80,16 @@ final class Sync: ObservableObject {
         _ = try? await importer.resolveRates() // any month: rates that couldn't be fetched before
     }
 
+    /// The user's answer about a receipt from a sender Gmail couldn't confirm.
+    func decide(_ source: MailSource, add: Bool) async {
+        if add {
+            try? await importer.accept(source)
+            _ = try? importer.dropDuplicates()
+        } else {
+            try? importer.dismiss(source)
+        }
+    }
+
     /// Reads a PDF receipt (a bank's dekont) with the same reader as mail and adds its payment. The file's hash
     /// is its id, so adding it twice adds nothing; a payment Gmail already has is dropped. Returns what happened,
     /// in words for the user. The file itself isn't kept.
