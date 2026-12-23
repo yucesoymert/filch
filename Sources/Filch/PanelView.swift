@@ -347,6 +347,12 @@ private struct Receipt: View {
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
                 Spacer()
+                Button {
+                    openDetails()
+                    sync.choosingReceipt = true
+                } label: { Label("Add Receipt", systemImage: "doc.badge.plus") }
+                    .keyboardShortcut("o", modifiers: .command)
+                    .help("Add a PDF receipt or card statement (⌘O)")
                 Button(action: openSettings) { Label("Settings", systemImage: "gearshape") }
                     .keyboardShortcut(",", modifiers: .command)
                     .help("Settings (⌘,)")
@@ -693,7 +699,7 @@ struct Spin: ViewModifier {
     }
 }
 
-/// A month's first Gmail scan, or a PDF being read: the receipt-mask silhouette bobs while receipts are read.
+/// A month's first Gmail scan, or a PDF being read: the receipt-mask silhouette floats while receipts are read.
 /// Still with Reduce Motion.
 struct FirstScan: View {
     let label: String // for VoiceOver
@@ -702,13 +708,7 @@ struct FirstScan: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(nsImage: MenuBarIcon.image) // vector: redrawn at this size, not scaled up
-                .renderingMode(.template).resizable().frame(width: 48, height: 48)
-                .foregroundStyle(Theme.brand)
-                .phaseAnimator(reduceMotion ? [false] : [false, true]) { icon, up in
-                    icon.offset(y: up ? -5 : 0).rotationEffect(.degrees(up ? -4 : 3))
-                } animation: { _ in .easeInOut(duration: 0.55) }
-                .accessibilityHidden(true)
+            FloatingMark(size: 48)
             // One word at a time, like a status line; holds still on the first word with Reduce Motion.
             TimelineView(.periodic(from: .now, by: 1.8)) { context in
                 let word = reduceMotion ? Self.words[0]
@@ -745,19 +745,22 @@ private struct Shimmer: ViewModifier {
     }
 }
 
-/// The receipt-mask silhouette drifting like a ghost while Gmail is scanned: a slow sway from its top, with
-/// a gentle bob. Continuous (no stops between steps). Still with Reduce Motion.
+/// The receipt-mask silhouette adrift like a sheet of paper on the air: it swings from side to side, rising a little at
+/// each end, and its tilt trails the swing. A slower wave on top keeps any two swings from being quite alike.
+/// Continuous (no stops between steps). Still with Reduce Motion.
 private struct FloatingMark: View {
+    var size: CGFloat = 14
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TimelineView(.animation(paused: reduceMotion)) { context in
             let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
-            Image(nsImage: MenuBarIcon.image)
-                .renderingMode(.template).resizable().frame(width: 14, height: 14)
+            let swing = t * 2.2, drift = reduceMotion ? 0 : sin(t * 0.83), reach = size / 9 // 2.9 s per swing
+            Image(nsImage: MenuBarIcon.image) // vector: redrawn at this size, not scaled up
+                .renderingMode(.template).resizable().frame(width: size, height: size)
                 .foregroundStyle(Theme.brand)
-                .rotationEffect(.degrees(7 * sin(t * 2.2)), anchor: .top) // 2.9 s per sway
-                .offset(x: 1.5 * sin(t * 2.2), y: -1.5 * (1 - cos(t * 4.4)) / 2) // bobs twice per sway
+                .rotationEffect(.degrees(reduceMotion ? 0 : 6 * sin(swing - 0.5) + 2 * drift), anchor: .top)
+                .offset(x: reach * sin(swing), y: -reach * (1 - cos(2 * swing)) / 2 - reach * 0.3 * drift)
         }
         .accessibilityHidden(true)
     }

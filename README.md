@@ -42,9 +42,9 @@ The result is a calm, honest answer to "how much did I spend this month, and on 
   dollar lines keep their dollar amount. Some banks' PDFs lose Turkish letters ("POD UM PARK"); Filch reads them back
   from the page itself ("Podium Park"). Tested with QNB statements so far.
 - **Reads single receipts.** A bank's dekont or any PDF receipt works too.
-- **Never counts twice.** A statement line that matches a Gmail receipt (same amount, within three days) is left
+- **Never counts twice.** A statement line that matches a Gmail receipt (same amount, within five days) is left
   out, one receipt per line. App Store charges reach your card a few percent above the receipt; Filch still matches
-  them and counts what you actually paid.
+  them and counts what you actually paid. If you paid in installments, the installments count and the shop's mail doesn't.
 
 **Shows where it went**
 - **Lives in the menu bar.** Click the icon to see this month's total, every payment and when Gmail was last

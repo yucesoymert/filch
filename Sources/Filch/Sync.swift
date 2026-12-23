@@ -12,6 +12,8 @@ final class Sync: ObservableObject {
     @Published private(set) var running = false
     @Published private(set) var lastScan = UserDefaults.standard.object(forKey: "sync.lastScan") as? Date
     @Published private(set) var problem: String?
+    /// The details window's PDF picker. The panel's button opens it from outside.
+    @Published var choosingReceipt = false
     /// The month (its first day) being scanned right now.
     @Published private(set) var current: LocalDay?
     /// Months ("YYYY-MM-01") scanned to the end at least once; the panel animates a month's first scan.
@@ -95,17 +97,21 @@ final class Sync: ObservableObject {
     /// in words for the user. The file itself isn't kept.
     func addReceipt(_ url: URL) async -> String {
         let name = url.lastPathComponent
-        guard let data = try? Data(contentsOf: url), let pdf = PDFDocument(data: data) else { return "\(name) isn't a PDF Filch can open." }
-        guard let text = pdf.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        // Off the main thread: opening the first PDF takes a quarter of a second, and the mark would stand still.
+        let pdf = await Task.detached(priority: .userInitiated) { () -> (data: Data, text: String?, made: Date?)? in
+            guard let data = try? Data(contentsOf: url), let pdf = PDFDocument(data: data) else { return nil }
+            return (data, pdf.string, pdf.documentAttributes?[PDFDocumentAttribute.creationDateAttribute] as? Date)
+        }.value
+        guard let pdf else { return "\(name) isn't a PDF Filch can open." }
+        guard let text = pdf.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return "\(name) has no text to read. Is it a scan or a photo?" // ponytail: Vision OCR when scans matter
         }
-        if Receipts.statement(text) != nil, let lines = Receipts.statement(text, ocr: await Self.ocr(data)) {
+        if Receipts.statement(text) != nil, let lines = Receipts.statement(text, ocr: await Self.ocr(pdf.data)) {
             return await addStatement(lines, name: name)
         }
-        let id = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let id = SHA256.hash(data: pdf.data).map { String(format: "%02x", $0) }.joined()
         let key = "\(Importer.fileAccount)|\(id)"
-        let made = pdf.documentAttributes?[PDFDocumentAttribute.creationDateAttribute] as? Date
-        let message = MailMessage(id: id, from: "", subject: name, date: made ?? Date(), text: text)
+        let message = MailMessage(id: id, from: "", subject: name, date: pdf.made ?? Date(), text: text)
         let fresh: Bool
         do { fresh = try await importer.importMessage(account: Importer.fileAccount, id: id) { message } != .duplicate } catch {
             return error.localizedDescription
@@ -125,21 +131,31 @@ final class Sync: ObservableObject {
     }
 
     /// Every text line OCR reads on the PDF's pages, on device. Only fills letters a statement's PDF text lost.
+    /// The accurate OCR can hang for a minute and then fail (macOS 27.0.1 couldn't load its model). After 10 s the fast
+    /// one's text is used, which knows no Turkish; it runs first, because it can't while the other hangs.
     private nonisolated static func ocr(_ data: Data) async -> [String] {
-        await Task.detached(priority: .userInitiated) {
-            guard let pdf = PDFDocument(data: data) else { return [] }
-            return (0..<pdf.pageCount).flatMap { i -> [String] in
-                guard let page = pdf.page(at: i) else { return [] }
-                let size = page.bounds(for: .mediaBox).size
-                let image = page.thumbnail(of: CGSize(width: size.width * 3, height: size.height * 3), for: .mediaBox)
-                guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return [] }
-                let request = VNRecognizeTextRequest()
-                request.recognitionLanguages = ["tr-TR", "en-US"]
-                request.usesLanguageCorrection = false // names, not words: don't "fix" them
-                try? VNImageRequestHandler(cgImage: cg).perform([request])
-                return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-            }
-        }.value
+        let fast = await Task.detached(priority: .userInitiated) { (try? ocr(data, .fast)) ?? [] }.value
+        let (first, done) = AsyncStream<[String]?>.makeStream()
+        Task.detached(priority: .userInitiated) { done.yield(try? ocr(data, .accurate)) }
+        Task.detached { try? await Task.sleep(for: .seconds(10)); done.yield(nil) }
+        for await lines in first { return lines ?? fast }
+        return fast
+    }
+
+    private nonisolated static func ocr(_ data: Data, _ level: VNRequestTextRecognitionLevel) throws -> [String] {
+        guard let pdf = PDFDocument(data: data) else { return [] }
+        return try (0..<pdf.pageCount).flatMap { i -> [String] in
+            guard let page = pdf.page(at: i) else { return [] }
+            let size = page.bounds(for: .mediaBox).size
+            let image = page.thumbnail(of: CGSize(width: size.width * 3, height: size.height * 3), for: .mediaBox)
+            guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return [] }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = level
+            if level == .accurate { request.recognitionLanguages = ["tr-TR", "en-US"] }
+            request.usesLanguageCorrection = false // names, not words: don't "fix" them
+            try VNImageRequestHandler(cgImage: cg).perform([request])
+            return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        }
     }
 
     private func addStatement(_ lines: [Receipts.StatementLine], name: String) async -> String {

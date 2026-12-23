@@ -251,7 +251,6 @@ private struct MonthDetail: View {
     @AppStorage(CategoryRules.key) private var rules = CategoryRules()
     @AppStorage(DarkTheme.key) private var theme = DarkTheme.dark
     @State private var refreshing = false
-    @State private var choosingReceipt = false
     @State private var receiptNote: String? // what adding a receipt did, shown once
     @State private var readingReceipts = false
     @AppStorage(Display.large) private var large = "TRY"
@@ -334,7 +333,7 @@ private struct MonthDetail: View {
             Task { await addReceipts(pdfs) }
             return !pdfs.isEmpty
         }
-        .fileImporter(isPresented: $choosingReceipt, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $sync.choosingReceipt, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
             Task { await addReceipts((try? result.get()) ?? []) }
         }
         .overlay {
@@ -386,17 +385,19 @@ private struct MonthDetail: View {
         readingReceipts = true
         defer { readingReceipts = false }
         var notes: [String] = []
+        async let minimum: () = (try? Task.sleep(for: .seconds(3))) ?? () // as a refresh: the mark never just flashes by
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             notes.append(await sync.addReceipt(url))
             if scoped { url.stopAccessingSecurityScopedResource() }
         }
+        await minimum
         if !notes.isEmpty { receiptNote = notes.joined(separator: "\n") }
     }
 
     /// Shaped like the store button beside it.
     private var receiptButton: some View {
-        Button { choosingReceipt = true } label: {
+        Button { sync.choosingReceipt = true } label: {
             Label("Add Receipt", systemImage: "doc.badge.plus")
                 .font(.callout.weight(.medium))
                 .foregroundStyle(receiptLit ? Theme.onBrand : .primary)
