@@ -353,9 +353,7 @@ private struct Receipt: View {
                 } label: { Label("Add Receipt", systemImage: "doc.badge.plus") }
                     .keyboardShortcut("o", modifiers: .command)
                     .help("Add a PDF receipt or card statement (⌘O)")
-                Button(action: openSettings) { Label("Settings", systemImage: "gearshape") }
-                    .keyboardShortcut(",", modifiers: .command)
-                    .help("Settings (⌘,)")
+                ShareMenu(month: month, entries: entries).menuIndicator(.hidden).fixedSize().help("Share this month")
                 Button {
                     refreshing = true
                     Task {
@@ -370,7 +368,9 @@ private struct Receipt: View {
                     .keyboardShortcut("r", modifiers: .command)
                     .help("Refresh (⌘R)")
                     .disabled(scanning)
-                ShareMenu(month: month, entries: entries).menuIndicator(.hidden).fixedSize().help("Share this month")
+                Button(action: openSettings) { Label("Settings", systemImage: "gearshape") }
+                    .keyboardShortcut(",", modifiers: .command)
+                    .help("Settings (⌘,)")
             }
             .buttonStyle(PaperButton())
             .menuStyle(.button) // Share is a menu: same look as its neighbours

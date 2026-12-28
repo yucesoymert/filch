@@ -7,6 +7,7 @@ import SwiftUI
 /// month's categories and payments on the right. A payment's category can be changed here,
 /// for its whole store. ponytail: other edits, search and review come in phase 3.
 struct DetailsView: View {
+    let openSettings: () -> Void
     @Query(sort: [SortDescriptor(\LedgerEntry.day, order: .reverse), SortDescriptor(\LedgerEntry.createdAt, order: .reverse)])
     private var all: [LedgerEntry]
     @AppStorage(Closing.key) private var closing = LocalDay.calendarMonths
@@ -52,7 +53,7 @@ struct DetailsView: View {
             Group {
                 if let month {
                     MonthDetail(month: month, entries: shown[month] ?? [], whole: byMonth[month] ?? [],
-                                stores: Self.stores(byMonth[month] ?? [], keeping: store), store: $store)
+                                stores: Self.stores(byMonth[month] ?? [], keeping: store), store: $store, openSettings: openSettings)
                 } else {
                     Text("Choose a month").foregroundStyle(.secondary)
                 }
@@ -236,6 +237,7 @@ private struct MonthDetail: View {
     let whole: [LedgerEntry]   // the full month: what Share exports, whatever the filter
     let stores: [String]
     @Binding var store: String?
+    let openSettings: () -> Void
     @EnvironmentObject private var sync: Sync
     @Query(MailSource.allHeld) private var held: [MailSource]
     @State private var hovered: String?
@@ -358,6 +360,9 @@ private struct MonthDetail: View {
                 Button { choosingPalette.toggle() } label: { Label("Colors", systemImage: "paintpalette") }
                     .help("Chart colors")
                     .popover(isPresented: $choosingPalette, arrowEdge: .bottom) { PalettePicker(palette: $palette) }
+                ShareMenu(month: month, entries: whole)
+                .help("Share this month (all stores)")
+                .disabled(whole.isEmpty)
                 Button {
                     refreshing = true
                     Task {
@@ -371,9 +376,9 @@ private struct MonthDetail: View {
                 }
                 .help("Refresh this month from Gmail")
                 .disabled(scanning)
-                ShareMenu(month: month, entries: whole)
-                .help("Share this month (all stores)")
-                .disabled(whole.isEmpty)
+                Button(action: openSettings) { Label("Settings", systemImage: "gearshape") }
+                    .keyboardShortcut(",", modifiers: .command)
+                    .help("Settings (⌘,)")
             }
         }
         .task(id: other) { rate = nil; if let other { rate = try? await RateBook().resolve(other, on: LocalDay(Date())) } }
