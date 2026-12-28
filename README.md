@@ -115,7 +115,9 @@ card statement, the book from a PDF receipt, the rest from Gmail. The total is i
   service. Without the model, Filch falls back to built-in rules for Apple receipts.
 - **Only what it needs.** Filch keeps the payment (date, merchant, amount, currency, category, order number, the rate
   it used) and enough to recognise a mail or PDF it has seen. Mail text is dropped right after reading, and PDFs aren't
-  copied. The whole ledger is a small file in `~/Library/Application Support/Filch`.
+  copied. The whole ledger is a small file in `~/Library/Containers/com.yucesoymert.filch`.
+- **Fenced in by macOS.** Filch runs in Apple's App Sandbox: it can't open any of your files except the ones you choose
+  or drop on it. [Filch.entitlements](Filch.entitlements) is the full list of what it may do.
 
 The [privacy policy](docs/privacy.md) has the full list.
 

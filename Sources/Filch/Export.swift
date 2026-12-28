@@ -43,6 +43,13 @@ enum Export {
         }
     }
 
+    /// Deletes the months shared last time: the sandbox's temp folder is Filch's own, and macOS doesn't empty it.
+    static func clear() {
+        let files = FileManager.default
+        for url in (try? files.contentsOfDirectory(at: files.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
+        where url.lastPathComponent.hasPrefix("Filch-") { try? files.removeItem(at: url) }
+    }
+
     private static func png(title: String, rows: [ExportRow], total: MonthTotal, to url: URL) -> URL? {
         let renderer = ImageRenderer(content: ShareReceipt(title: title, rows: rows, total: total))
         renderer.scale = 2
