@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         sync = Sync(store: store, gmail: gmail)
+        if UserDefaults.standard.bool(forKey: "sample") { sync.showSample(true) } // open Filch.app --args -sample YES
         Task { // this month, then last month (receipts that arrive late). ponytail: scheduled sync is phase 3
             let now = LocalDay(Date()).period(closing: Closing.day)
             await sync.importMonth(now)
@@ -61,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panelContent = NSHostingController(rootView: AnyView(PanelView(
             openDetails: { [weak self] in self?.show("details") },
             openSettings: { [weak self] in self?.show("settings") }
-        ).environmentObject(gmail).environmentObject(sync).modelContainer(store.container)))
+        ).modifier(OpenLedger()).environmentObject(gmail).environmentObject(sync)))
         panelContent.sizingOptions = []
         panel.contentViewController = panelContent
         NotificationCenter.default.addObserver(forName: .panelResized, object: nil, queue: .main) { [weak self] _ in
@@ -136,7 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func makeWindow(_ id: String) -> NSWindow {
         let root: AnyView = id == "settings"
             ? AnyView(SettingsView().environmentObject(gmail).environmentObject(sync))
-            : AnyView(DetailsView(openSettings: { [weak self] in self?.show("settings") }).environmentObject(sync).modelContainer(store.container))
+            : AnyView(DetailsView(openSettings: { [weak self] in self?.show("settings") }).modifier(OpenLedger()).environmentObject(sync))
         let host = NSHostingController(rootView: root)
         host.sceneBridgingOptions = [.toolbars, .title] // SwiftUI .toolbar / title reach the AppKit window
         let window = NSWindow(contentViewController: host)
@@ -152,6 +153,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.setFrameAutosaveName(id) // reopens where it was left, on the same display
         return window
     }
+}
+
+/// Points the queries inside at the ledger Sync shows.
+struct OpenLedger: ViewModifier {
+    @EnvironmentObject private var sync: Sync
+    func body(content: Content) -> some View { content.modelContainer(sync.store.container) }
 }
 
 extension Notification.Name {

@@ -130,7 +130,8 @@ swift test                              # receipt checks, statements, dedup, TCM
 ./build-app.sh && open build/Filch.app  # signed with your Apple Development cert if you have one
 ```
 
-Then open Settings from the gear in the panel, connect Gmail with your own client, and watch this month fill in.
+Just looking? Click **Try Sample Data** in the panel: half a year of made-up payments, no Gmail needed. When you're ready,
+open Settings from the gear, connect Gmail with your own client, and watch this month fill in.
 
 | Folder | What's inside |
 |---|---|

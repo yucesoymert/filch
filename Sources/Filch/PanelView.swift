@@ -207,7 +207,7 @@ struct PanelView: View {
             NotificationCenter.default.post(name: .panelResized, object: nil) // rows came or went: refit
         }
         .task(id: Set([large, small])) { await refreshRate() } // a swap keeps the set: no download
-        .task(id: "\(month)|\(closing)") { await sync.importMonth(month) } // picking a month imports it
+        .task(id: "\(month)|\(closing)|\(sync.isSample)") { await sync.importMonth(month) } // picking a month imports it
         .onChange(of: closing) { picked = nil }
         .animation(reduceMotion ? .easeOut(duration: 0.12) : .smooth(duration: 0.35), value: byStore) // rows, paper, buttons
     }
@@ -514,7 +514,14 @@ private struct Receipt: View {
     }
 
     @ViewBuilder private var gmailLine: some View {
-        if scanning {
+        if sync.isSample {
+            HStack {
+                Text("Sample data, all made up").foregroundStyle(.secondary) // not blue: it isn't the link
+                Spacer()
+                Button("Close Sample") { sync.showSample(false) }.buttonStyle(.link)
+            }
+            .font(.caption)
+        } else if scanning {
             Text("Scanning Gmail…").modifier(Shimmer()) // the mark rides in an overlay: the line keeps the text's height, nothing shifts
                 .padding(.leading, 20)
                 .overlay(alignment: .leading) { FloatingMark() }
@@ -525,8 +532,12 @@ private struct Receipt: View {
             Text(sync.lastScan.map { "Gmail scanned \($0.formatted(date: .omitted, time: .shortened))" } ?? "Gmail connected")
                 .font(.caption).foregroundStyle(Theme.brand) // status line, not a merchant: brand tint
         } else {
-            Button("Connect Gmail in Settings…", action: openSettings)
-                .buttonStyle(.link).font(.caption)
+            HStack {
+                Button("Connect Gmail in Settings…", action: openSettings)
+                Spacer()
+                if entries.isEmpty { Button("Try Sample Data") { sync.showSample(true) } }
+            }
+            .buttonStyle(.link).font(.caption)
         }
     }
 }
