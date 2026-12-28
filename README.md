@@ -11,10 +11,15 @@ and keeps one honest total in your Mac's menu bar. You don't type anything in. F
 </p>
 
 > **Heads up: early days.** It works on my Mac and reads real receipts and statements, but there's nothing to download
-> yet. If you're comfortable building from source, come along. The [plan](docs/plan.md) shows where it's headed.
+> yet. Until there is, you can [build it yourself](#build-it-yourself) and look around with made-up payments, no Gmail
+> needed. The [plan](docs/plan.md) shows where it's headed.
 
-![The Filch panel in its light, Dark and Midnight looks: the month's total, every payment or one line per store, and the last Gmail scan](docs/screenshots/panel.webp)
-<sub>The menu bar panel: light, Dark (added up per store) and Midnight. Every payment in these screenshots is made up.</sub>
+**What you need:** macOS 14 or later. Reading receipts from any store takes macOS 26 with Apple Intelligence turned on;
+other Macs read App Store receipts and card statements.
+
+![The Filch panel in its light, Dark and Midnight looks: the month's total, then every payment or one line per store](docs/screenshots/panel.webp)
+<sub>The menu bar panel: light, Dark (added up per store) and Midnight. Every payment in these screenshots
+is made up: it's what <b>Try Sample Data</b> shows you.</sub>
 
 ## Why you'll like it
 
@@ -30,6 +35,31 @@ week. Filch takes a lazier route: the money trail already exists.
 - **It stays yours.** No account, no server, no bank login. Receipts and statements are read on your Mac.
 
 The result is a calm, honest answer to "how much did I spend this month, and on what?", one click from your clock.
+
+## Is it safe?
+
+Fair question: Filch asks to read your mail. Here is the whole answer, including the part you'd have to check yourself.
+
+- **What it can see.** Google has no "receipts only" permission, so read-only access covers your whole mailbox. Filch
+  searches it for mail whose subject looks like a receipt, an invoice, a payment or a refund, and opens only what that
+  search finds. It can't send, delete or change a mail.
+- **Who else can see it.** Nobody, me included. There's no Filch server and no account. You connect through a Google
+  client that you create and own, and your receipts are read on your Mac by Apple's on-device model. No mail is sent to
+  an AI service.
+- **What it keeps.** The payment (date, merchant, amount, currency, category, order number, the rate it used) and enough
+  to recognise a mail or PDF it has seen. Mail text is dropped right after reading, and PDFs aren't copied. The ledger
+  is a small file in `~/Library/Containers/com.yucesoymert.filch`.
+- **What macOS enforces.** Filch runs in Apple's App Sandbox: it can't open any of your files except the ones you choose
+  or drop on it. [Filch.entitlements](Filch.entitlements) is the full list of what it may do.
+- **What you'd have to check.** The sandbox doesn't limit which sites an app talks to. Filch talks to Google
+  ([Gmail.swift](Sources/Filch/Gmail.swift)) and to the Turkish central bank for exchange rates
+  ([TCMB.swift](Sources/FilchCore/TCMB.swift)), and that's it. There are no third-party packages to read through, and a
+  network monitor such as Little Snitch or LuLu shows you the same thing live.
+- **How to start small.** Click **Try Sample Data** first. Or leave Gmail out: card statements work without it.
+- **How to leave.** *Settings → Gmail → Disconnect* cancels Filch's access at Google and deletes the sign-in from your
+  Keychain. You can also do it at [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
+
+The [privacy policy](docs/privacy.md) has every detail.
 
 ## What it does
 
@@ -48,7 +78,8 @@ The result is a calm, honest answer to "how much did I spend this month, and on 
 
 **Shows where it went**
 - **Lives in the menu bar.** Click the icon to see this month's total, every payment and when Gmail was last
-  checked. One click adds them up per store. Flip back through earlier months, and watch the total count its way there.
+  checked. Pull the receipt down to refresh it. One click adds the payments up per store. Flip back through earlier
+  months, and watch the total count its way there.
 - **Opens the whole month.** Details (⇧⌘D) shows a chart by category, every payment on one long receipt, and a filter
   for a single store. The title says where the month came from ("Gmail + Statement"), and payments from a PDF carry a
   small tag. All your months wait in the sidebar; fold it away with ⌃⌘S.
@@ -104,22 +135,6 @@ card statement, the book from a PDF receipt, the rest from Gmail. The total is i
 2. **Add your card statement** at the end of the month (optional). Filch reads it line by line and leaves out what
    Gmail already had.
 3. **Look.** The panel holds this month's total; Details shows where it went.
-
-## Your data stays yours
-
-- **No server, no account.** Filch talks to Google and to the TCMB rate page, and that's it.
-- **You bring the key.** Gmail access uses your own Google OAuth client, with read-only access. Your mail goes from
-  Google straight to your Mac.
-- **Read on your Mac.** Receipts are read by Apple's on-device model (macOS 26+ with Apple Intelligence). Statements
-  are read by plain rules, with Apple's on-device text recognition for missing letters. Nothing is sent to an AI
-  service. Without the model, Filch falls back to built-in rules for Apple receipts.
-- **Only what it needs.** Filch keeps the payment (date, merchant, amount, currency, category, order number, the rate
-  it used) and enough to recognise a mail or PDF it has seen. Mail text is dropped right after reading, and PDFs aren't
-  copied. The whole ledger is a small file in `~/Library/Containers/com.yucesoymert.filch`.
-- **Fenced in by macOS.** Filch runs in Apple's App Sandbox: it can't open any of your files except the ones you choose
-  or drop on it. [Filch.entitlements](Filch.entitlements) is the full list of what it may do.
-
-The [privacy policy](docs/privacy.md) has the full list.
 
 ## Build it yourself
 

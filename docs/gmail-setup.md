@@ -4,7 +4,7 @@ Filch reads payment receipts from your Gmail **read-only**. It ships without its
 create one in your own Google account, once, in about five minutes. Your mail goes straight from Google to your
 Mac. No Filch server is involved and nobody else's client touches your mailbox.
 
-Filch works without Gmail too: manual entries and local receipt files don't need any of this.
+Filch works without Gmail too: card statements and PDF receipts don't need any of this.
 
 ## Steps
 
