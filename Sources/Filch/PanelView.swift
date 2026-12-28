@@ -269,6 +269,11 @@ private struct Receipt: View {
     @AppStorage(byStoreKey) private var byStore = false
     @State private var refreshing = false // from the click: before the rate fetch lets the scan start, and 3 s at least
 
+    /// How far the receipt is pulled down by hand. At `refreshPull` it refreshes; let go and it slides back.
+    @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.45))) private var hand = CGPoint.zero // see PullMark
+    private var pull: CGFloat { hand.y }
+    private static let maxPull: CGFloat = 120, refreshPull: CGFloat = 48, slack: CGFloat = 8
+
     /// One flag for the arrow and the "Scanning Gmail…" line, so they start and stop together.
     private var scanning: Bool { refreshing || sync.running }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -313,7 +318,8 @@ private struct Receipt: View {
                         if (byStore ? groups.count : entries.count) <= Self.fullRows {
                             list
                         } else {
-                            ScrollView { list }.frame(height: Self.scrollHeight)
+                            ScrollView { list.contentShape(Rectangle()).gesture(pulling) } // a scroll view keeps drags from the receipt
+                                .frame(height: Self.scrollHeight)
                         }
                     }
                     .id("\(month)|\(byStore)") // another month, or the other view, starts at its top
@@ -353,29 +359,26 @@ private struct Receipt: View {
                 } label: { Label("Add Receipt", systemImage: "doc.badge.plus") }
                     .keyboardShortcut("o", modifiers: .command)
                     .help("Add a PDF receipt or card statement (⌘O)")
-                Button(action: openSettings) { Label("Settings", systemImage: "gearshape") }
-                    .keyboardShortcut(",", modifiers: .command)
-                    .help("Settings (⌘,)")
-                Button {
-                    refreshing = true
-                    Task {
-                        async let minimum: () = (try? Task.sleep(for: .seconds(3))) ?? ()
-                        await refresh()
-                        await minimum // a refresh always looks like one: arrow and "Scanning Gmail…" for 3 s at least
-                        refreshing = false
-                    }
-                } label: {
+                ShareMenu(month: month, entries: entries).menuIndicator(.hidden).fixedSize().help("Share this month")
+                Button(action: startRefresh) {
                     Label("Refresh", systemImage: "arrow.clockwise").modifier(Spin(active: scanning))
                 }
                     .keyboardShortcut("r", modifiers: .command)
                     .help("Refresh (⌘R)")
                     .disabled(scanning)
-                ShareMenu(month: month, entries: entries).menuIndicator(.hidden).fixedSize().help("Share this month")
+                Button(action: openSettings) { Label("Settings", systemImage: "gearshape") }
+                    .keyboardShortcut(",", modifiers: .command)
+                    .help("Settings (⌘,)")
             }
             .buttonStyle(PaperButton())
             .menuStyle(.button) // Share is a menu: same look as its neighbours
             .labelStyle(.iconOnly)
         }
+        .padding(.top, pull) // more paper comes out of the menu bar
+        .contentShape(Rectangle().inset(by: -18)) // the margins too
+        .highPriorityGesture(pulling) // also from a button; a click stays a click
+        .onChange(of: pull >= Self.refreshPull) { _, reached in if reached && !scanning { startRefresh() } }
+        .overlay(alignment: .top) { PullMark(hand: hand, held: pull > 0).offset(y: -PullMark.margin) }
         .overlay(alignment: .topTrailing) {
             ZStack(alignment: .topTrailing) {
                 if choosingMonth {
@@ -392,6 +395,24 @@ private struct Receipt: View {
             .geometryGroup() // a closing menu stays put while the panel resizes to the picked month
         }
         .onReceive(NotificationCenter.default.publisher(for: .panelPointer)) { _ in choosingMonth = false } // reopen: closed
+    }
+
+    private var pulling: some Gesture {
+        DragGesture(minimumDistance: Self.slack, coordinateSpace: .global).updating($hand) { drag, hand, _ in // global: the rows move with the pull
+            let far = max(drag.translation.height - Self.slack, 0)
+            hand.x = min(max(drag.location.x / 170 - 1, -1), 1) // the paper is 340 wide
+            hand.y = Self.maxPull * far / (far + Self.maxPull) // gives less the further it goes
+        }
+    }
+
+    private func startRefresh() {
+        refreshing = true
+        Task {
+            async let minimum: () = (try? Task.sleep(for: .seconds(3))) ?? ()
+            await refresh()
+            await minimum // a refresh always looks like one: arrow and "Scanning Gmail…" for 3 s at least
+            refreshing = false
+        }
     }
 
     /// Up to this many payments the receipt just gets longer; past it the list scrolls, cut mid-row to show there's

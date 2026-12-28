@@ -135,7 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func makeWindow(_ id: String) -> NSWindow {
         let root: AnyView = id == "settings"
             ? AnyView(SettingsView().environmentObject(gmail).environmentObject(sync))
-            : AnyView(DetailsView().environmentObject(sync).modelContainer(store.container))
+            : AnyView(DetailsView(openSettings: { [weak self] in self?.show("settings") }).environmentObject(sync).modelContainer(store.container))
         let host = NSHostingController(rootView: root)
         host.sceneBridgingOptions = [.toolbars, .title] // SwiftUI .toolbar / title reach the AppKit window
         let window = NSWindow(contentViewController: host)
