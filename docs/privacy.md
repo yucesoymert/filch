@@ -1,6 +1,6 @@
 # Filch privacy policy
 
-Last updated: 24 December 2026
+Last updated: 28 December 2026
 
 Filch is a free, open-source Mac app that finds payment receipts in your Gmail, reads the receipts and card
 statements you add as PDFs, and adds them up. It runs entirely on
@@ -31,13 +31,13 @@ Everything below stays on your Mac.
 
 | What | Where |
 |---|---|
-| For each payment: merchant, date, amount, currency, category, order or invoice number, whether it's a refund, and the exchange rate used | `~/Library/Application Support/Filch` |
+| For each payment: merchant, date, amount, currency, category, order or invoice number, whether it's a refund, and the exchange rate used | `~/Library/Containers/com.yucesoymert.filch`, Filch's own folder |
 | For each mail it has opened: your Gmail address, Gmail's ID for the message, and whether it was a receipt. This is how a mail isn't read twice | same folder |
 | For a receipt whose sender Gmail couldn't confirm: the sender's address and the payment, until you add or ignore it | same folder |
 | For each PDF you add: a fingerprint (hash) of a receipt file, or for each statement line its date, description and amount, and which mail it matched if it was left out. This is how a PDF isn't added twice | same folder |
 | Your Google client file and the sign-in token | macOS Keychain |
-| Settings, your own categories, your Gmail address, and when and which months were scanned | the app's preferences |
-| The image or PDF of a month, made when you share it | macOS's temporary folder |
+| Settings, your own categories, your Gmail address, and when and which months were scanned | same folder |
+| The image or PDF of a month, made when you share it | same folder, until Filch starts again |
 
 The text of a mail or PDF is held in memory while it's read and then dropped. Filch doesn't save mail text or open mail attachments.
 
@@ -62,9 +62,9 @@ advertising or to train AI models, and no person other than you can read it thro
 - **Disconnect Gmail:** *Settings → Gmail → Disconnect* asks Google to cancel Filch's access and deletes the client file
   and the token from your Keychain. You can also cancel it at
   [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
-- **Delete your payments:** disconnecting keeps them. To delete them, quit Filch and delete
-  `~/Library/Application Support/Filch`.
-- **Delete the preferences:** quit Filch and run `defaults delete com.yucesoymert.filch` in Terminal.
+- **Delete your payments and settings:** disconnecting keeps them. To delete them, quit Filch, choose *Go → Go to Folder*
+  in Finder, enter `~/Library/Containers`, and move Filch's folder (`com.yucesoymert.filch`, which Finder may show as Filch)
+  to the Trash.
 
 There is no copy anywhere else to delete.
 

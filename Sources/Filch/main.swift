@@ -26,13 +26,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         URLCache.shared.removeAllCachedResponses() // builds before 2026-12-13 left mails in there; now only TCMB's rates
+        Export.clear()
         do {
             store = try LedgerStore()
         } catch {
             // Never recreate the store on failure: that would silently drop the user's ledger.
             let alert = NSAlert()
             alert.messageText = "Filch couldn't open its ledger"
-            alert.informativeText = "\(error.localizedDescription)\n\nYour data in ~/Library/Application Support/Filch was left untouched."
+            alert.informativeText = "\(error.localizedDescription)\n\nYour data in ~/Library/Containers/com.yucesoymert.filch was left untouched."
             alert.runModal()
             NSApp.terminate(nil)
             return

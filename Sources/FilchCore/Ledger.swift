@@ -128,7 +128,7 @@ public final class LedgerStore {
     public let container: ModelContainer
     public var context: ModelContext { container.mainContext }
 
-    /// On disk at ~/Library/Application Support/Filch/Ledger.store, or in memory for tests.
+    /// On disk at Application Support/Filch/Ledger.store (in the app: inside its sandbox container), or in memory for tests.
     public init(inMemory: Bool = false) throws {
         let config: ModelConfiguration
         if inMemory {

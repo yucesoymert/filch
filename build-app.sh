@@ -48,6 +48,15 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-codesign --force --sign "$SIGN_ID" --options runtime "$APP"
+# Ledgers from before the sandbox: macOS moves the folder into Filch's container on the first launch. Only through
+# `open` or Finder: started straight from a shell, the move is denied and Filch opens with an empty ledger.
+cat > "$APP/Contents/Resources/container-migration.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>Move</key><array><string>${ApplicationSupport}/Filch</string></array></dict></plist>
+PLIST
+
+codesign --force --sign "$SIGN_ID" --options runtime --entitlements Filch.entitlements "$APP"
 codesign --verify --strict "$APP"
+codesign -d --entitlements - "$APP" 2>/dev/null | grep -q app-sandbox || { echo "not sandboxed" >&2; exit 1; }
 echo "built $APP (signed with: $SIGN_ID)"
