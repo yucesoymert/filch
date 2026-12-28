@@ -5,6 +5,7 @@
 
 > **Kararlar, 11 Aralık 2026** (aşağıdaki metinle çeliştiği yerde bunlar geçerlidir)
 > - Filch MIT lisanslı açık kaynak; App Store dışında dağıtılır (Developer ID, notarization, GitHub Releases).
+> - Bütün sürümler ücretsiz (28 Aralık). Ücretli sürüm yok: aşağıdaki **Filch Pro** iptal.
 > - **Her zaman kendi Google istemcin.** Filch içinde OAuth istemcisi gelmez. Her kullanıcı kendi Google Cloud projesinde bir Masaüstü OAuth istemcisi oluşturur ve indirdiği JSON'u Filch'e bırakır ([kurulum rehberi](./gmail-setup.md)). Filch'in Google restricted scope doğrulamasına hiç ihtiyacı olmaz.
 > - v0.1 SwiftPM ve bir derleme betiğiyle kurulur, Xcode projesi yok; App Sandbox ve otomatik güncelleme henüz yok.
 > - Hedef görünüm: [`design/mocks/fis-warm-paper-vivid.png`](../design/mocks/fis-warm-paper-vivid.png). Mock'larda "Fiş" yazar; ürün adı Filch.

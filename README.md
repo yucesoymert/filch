@@ -2,9 +2,9 @@
 
 <h1 align="center">Filch</h1>
 
-<p align="center"><b>Where did all my money go this month?</b><br>
-Filch knows. It reads the receipts already in your Gmail and the card statement your bank hands you,<br>
-and keeps one honest total in your Mac's menu bar. You don't type anything in.</p>
+<p align="center"><b>Your month, on one receipt.</b><br>
+Filch reads the receipts already in your Gmail and the card statement your bank hands you,<br>
+and keeps one honest total in your Mac's menu bar. You don't type anything in. Free and open source.</p>
 
 <p align="center">
 <b>No typing</b> · <b>Every card, in-store too</b> · <b>Nothing counted twice</b> · <b>Nothing leaves your Mac</b>

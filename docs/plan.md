@@ -5,6 +5,7 @@
 
 > **Decisions, December 11, 2026** (these override the text below where they differ)
 > - Filch is open source under the MIT license and distributed outside the App Store (Developer ID, notarized, GitHub Releases).
+> - Every version is free (December 28). There is no paid tier: **Filch Pro** below is dropped.
 > - **Bring your own Google client, always.** Filch ships no OAuth client. Each user creates a Desktop OAuth client in their own Google Cloud project and drops the downloaded JSON into Filch ([setup guide](./gmail-setup.md)). Filch never needs Google's restricted-scope verification.
 > - v0.1 is built with SwiftPM and a build script, no Xcode project; no App Sandbox and no auto-updater yet.
 > - Target look: [`design/mocks/fis-warm-paper-vivid.png`](../design/mocks/fis-warm-paper-vivid.png). The mocks say "Fiş"; the product name is Filch.
