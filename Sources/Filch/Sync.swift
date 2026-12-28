@@ -20,13 +20,28 @@ final class Sync: ObservableObject {
     @Published private(set) var scanned = Set(UserDefaults.standard.stringArray(forKey: "sync.scannedMonths") ?? [])
 
     private let gmail: GmailConnection
-    private let importer: Importer
-    private let store: LedgerStore
+    private let own: LedgerStore
+    private lazy var sample = try? Sample.ledger() // kept once made: views may still draw its payments while they leave
+    /// The ledger on screen: the user's own, or the sample.
+    @Published private(set) var store: LedgerStore
+    private var importer: Importer
+    private var adding = 0 // PDFs being read into the ledger
 
     init(store: LedgerStore, gmail: GmailConnection) {
         self.gmail = gmail
-        self.store = store
+        (own, self.store) = (store, store)
         importer = Importer(store: store, rates: RateBook(), read: Reader.read)
+    }
+
+    var isSample: Bool { store !== own }
+
+    /// Shows made-up payments in place of the user's, or goes back. The user's ledger isn't touched meanwhile, and Gmail
+    /// isn't scanned. Not while something is on its way into the ledger: it would land in the wrong one.
+    func showSample(_ show: Bool) {
+        guard show != isSample, !running, adding == 0, let next = show ? sample : own else { return }
+        importer = Importer(store: next, rates: RateBook(), read: Reader.read)
+        store = next
+        if !show { Sample.forgetRules() }
     }
 
     private var queue: Task<Void, Never>?
@@ -55,6 +70,7 @@ final class Sync: ObservableObject {
     }
 
     private func run(_ month: LocalDay, closing: Int) async {
+        guard !isSample else { return }
         defer { // any month, with or without Gmail: an invoice can come weeks after its payment, and statement lines
             // added earlier still meet the receipts they duplicate
             if mayHaveDuplicates, (try? importer.dropDuplicates()) != nil { mayHaveDuplicates = false }
@@ -96,6 +112,9 @@ final class Sync: ObservableObject {
     /// is its id, so adding it twice adds nothing; a payment Gmail already has is dropped. Returns what happened,
     /// in words for the user. The file itself isn't kept.
     func addReceipt(_ url: URL) async -> String {
+        showSample(false) // a real receipt belongs in the user's own ledger
+        adding += 1
+        defer { adding -= 1 }
         let name = url.lastPathComponent
         // Off the main thread: opening the first PDF takes a quarter of a second, and the mark would stand still.
         let pdf = await Task.detached(priority: .userInitiated) { () -> (data: Data, text: String?, made: Date?)? in

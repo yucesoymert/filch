@@ -404,7 +404,7 @@ public final class Importer {
         entry.rateProvisional = true
     }
 
-    static func kurus(_ value: Decimal) -> Int64 {
+    public static func kurus(_ value: Decimal) -> Int64 {
         (Money.round(value, scale: 2) * 100 as NSDecimalNumber).int64Value
     }
 }

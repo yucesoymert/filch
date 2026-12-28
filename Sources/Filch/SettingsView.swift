@@ -52,6 +52,7 @@ struct SettingsView: View {
                         Button("Connect Gmail…") {
                             Task {
                                 await gmail.connect()
+                                if gmail.email != nil { sync.showSample(false) }
                                 await sync.importMonth(LocalDay(Date()).period(closing: closing)) // first import: this month
                             }
                         }

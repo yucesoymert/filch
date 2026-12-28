@@ -8,6 +8,7 @@ import SwiftUI
 /// for its whole store. ponytail: other edits, search and review come in phase 3.
 struct DetailsView: View {
     let openSettings: () -> Void
+    @EnvironmentObject private var sync: Sync
     @Query(sort: [SortDescriptor(\LedgerEntry.day, order: .reverse), SortDescriptor(\LedgerEntry.createdAt, order: .reverse)])
     private var all: [LedgerEntry]
     @AppStorage(Closing.key) private var closing = LocalDay.calendarMonths
@@ -66,6 +67,7 @@ struct DetailsView: View {
         }
         .background(theme.rail)
         .onChange(of: closing) { month = LocalDay(Date()).period(closing: closing) }
+        .onChange(of: sync.isSample) { (month, store) = (LocalDay(Date()).period(closing: closing), nil) }
         .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: width)
         .frame(minWidth: 900, minHeight: 560)
     }
@@ -299,7 +301,7 @@ private struct MonthDetail: View {
                     HStack(spacing: 36) {
                         // One chart per month, store and set of rules: Charts traps (EXC_BREAKPOINT in its renderer) when it animates
                         // one set of slices into another, so they cross-fade instead of morphing.
-                        donut(slices).id("\(month)|\(store ?? "")|\(rules.rawValue)").transition(.opacity).frame(width: 180, height: 180)
+                        donut(slices).id("\(month)|\(store ?? "")|\(rules.rawValue)|\(sync.isSample)").transition(.opacity).frame(width: 180, height: 180)
                         legend(slices)
                     }
                     .padding(.top, 22)
