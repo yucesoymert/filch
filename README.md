@@ -160,6 +160,10 @@ open Settings from the gear, connect Gmail with your own client, and watch this 
 Your bank's statement doesn't read right? Open an [issue](https://github.com/yucesoymert/filch/issues) with the line
 layout (made-up numbers, please), and it can learn a new bank.
 
+## Support
+
+Filch is free and stays free. He works for nothing, but I take coffee: [buymeacoffee.com/mertyucesoy](https://buymeacoffee.com/mertyucesoy).
+
 ## License
 
 [MIT](LICENSE). Take it, tweak it, make it yours.

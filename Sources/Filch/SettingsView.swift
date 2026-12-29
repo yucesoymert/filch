@@ -70,6 +70,11 @@ struct SettingsView: View {
             } footer: {
                 footer("Read-only. Filch uses your own Google client, so your mail goes only between Google and this Mac.")
             }
+            Section {
+                Link("Buy Me a Coffee", destination: URL(string: "https://buymeacoffee.com/mertyucesoy")!)
+            } footer: {
+                footer("Filch is free and stays free. This opens your browser.")
+            }
         }
         .formStyle(.grouped)
         .frame(width: 480)

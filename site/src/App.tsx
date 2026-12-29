@@ -109,6 +109,7 @@ export default function App() {
           <a className="plain" href="#gmail">Connect Gmail</a>
           <a className="plain" href={REPO} target="_blank">GitHub</a>
           <a className="plain" href={`${REPO}/issues`} target="_blank">Report a problem</a>
+          <a className="plain" href="https://buymeacoffee.com/mertyucesoy" target="_blank">Buy me a coffee</a>
         </nav>
       </footer>
       <Reader />
