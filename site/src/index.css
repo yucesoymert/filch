@@ -1,0 +1,154 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/mona-sans/wdth.css';
+
+@theme {
+  --color-blue: #1c00ca;
+  --color-cream: #f7ead8;
+  --font-sans: 'Mona Sans Variable', ui-sans-serif, system-ui, sans-serif;
+}
+
+html { background: var(--color-blue); color: var(--color-cream); -webkit-font-smoothing: antialiased; }
+body { overflow-x: clip; font-size: 1.125rem; line-height: 1.5; }
+::selection { background: var(--color-cream); color: var(--color-blue); }
+.bill ::selection { background: var(--color-blue); color: var(--color-cream); }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
+
+@layer components {
+  /* Headlines are as narrow and tall as he is. */
+  .loud { font-stretch: 75%; font-weight: 850; letter-spacing: -0.022em; line-height: 0.88; text-wrap: balance; }
+
+  /* The app's torn edge. On the button a little more paper comes out under the pointer. */
+  .hem {
+    mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% var(--at, 100%) / calc(var(--tooth) * 2) var(--tooth) repeat-x, linear-gradient(#000 0 0) top / 100% calc(var(--cut, 100%) - var(--tooth) + 0.5px) no-repeat;
+  }
+  .button {
+    --tooth: 7px;
+    display: inline-block; padding: 1rem 1.9rem calc(1rem + var(--tooth)); background: var(--color-cream); color: var(--color-blue); white-space: nowrap;
+    cursor: default; font-weight: 750; font-size: 1.25rem; line-height: 1.2; border-radius: 12px 12px 0 0; margin-bottom: 0; transition: padding-bottom 0.25s cubic-bezier(0.3, 1.8, 0.5, 1), margin-bottom 0.25s cubic-bezier(0.3, 1.8, 0.5, 1);
+  }
+  .button:any-link { cursor: pointer; }
+  .button:any-link:hover { padding-bottom: calc(1rem + var(--tooth) + 7px); margin-bottom: -7px; }
+  .button:any-link:active { padding-bottom: calc(1rem + var(--tooth) + 14px); margin-bottom: -14px; }
+
+  /* The download in the menu bar. Under the pointer a dark shutter comes down and somebody swaps the letters. */
+  .take { position: relative; display: inline-grid; justify-content: center; width: 7.375rem; overflow: hidden; padding: 0.45rem 1rem; border-radius: 9px; background: var(--color-cream); color: var(--color-blue); font-weight: 750; font-size: 1.0625rem; line-height: 1.25; transform-origin: 100% 50%; transition: rotate 0.45s cubic-bezier(0.3, 2.2, 0.5, 1), scale 0.45s cubic-bezier(0.3, 2.2, 0.5, 1); }
+  .take::before { content: ''; position: absolute; inset: 0; background: #07002b; translate: 0 -101%; transition: translate 0.38s cubic-bezier(0.6, 0, 0.2, 1); }
+  .take span { position: relative; grid-area: 1 / 1; justify-self: center; white-space: pre; }
+  .take i { display: inline-block; font-style: normal; transition: translate 0.38s cubic-bezier(0.3, 1.35, 0.5, 1) calc(var(--n) * 24ms); }
+  .take span + span { color: var(--color-cream); }
+  .take span + span i { translate: 0 -200%; }
+  .take:any-link:is(:hover, :focus-visible) { rotate: -2.5deg; scale: 1.07; background: #07002b; transition: rotate 0.45s cubic-bezier(0.3, 2.2, 0.5, 1), scale 0.45s cubic-bezier(0.3, 2.2, 0.5, 1), background-color 0.38s step-end; }
+  .take:any-link:is(:hover, :focus-visible)::before, .take:any-link:is(:hover, :focus-visible) span + span i { translate: 0 0; }
+  .take:any-link:is(:hover, :focus-visible) span:first-child i { translate: 0 200%; }
+  .take:any-link:active { scale: 0.96; }
+
+  /* "Is it safe?" He swaps two letters, and it is. The distances are the widths of s, t, i and a space in Mona Sans. */
+  .asks > span { white-space: pre; }
+  .asks :is(i, b) { display: inline-block; font-style: normal; font-weight: inherit; transition: translate 0.4s cubic-bezier(0.5, 0, 0.3, 1), rotate 0.5s cubic-bezier(0.3, 1.6, 0.5, 1), scale 0.5s cubic-bezier(0.3, 1.6, 0.5, 1); }
+  .asks b { grid-area: 1 / 1; justify-self: start; }
+  .asks b + b { rotate: -200deg; scale: 0; }
+  .asks:is(:hover, :focus-visible) .s { translate: 0.845em 0; animation: hop 0.4s ease-in-out; --hop: -0.8em; }
+  .asks:is(:hover, :focus-visible) .t { translate: -0.988em 0; animation: hop 0.4s ease-in-out; --hop: 0.7em; }
+  .asks:is(:hover, :focus-visible) .i { translate: -0.143em 0; }
+  .asks:is(:hover, :focus-visible) b { rotate: 200deg; scale: 0; }
+  .asks:is(:hover, :focus-visible) b + b { rotate: 0deg; scale: 1; }
+
+  /* The code is open, so the word opens: its halves part, and it says so in the dark between them. */
+  .half { display: block; clip-path: inset(-20% -20% calc(50% - 0.5px)); transition: transform 0.22s ease-in; }
+  .half + .half { position: absolute; inset: 0; clip-path: inset(calc(50% - 0.5px) -20% -20%); }
+  .inside { position: absolute; top: 50%; left: 50%; margin: -8px 0 0 -41px; width: 82px; border-radius: 3px; background: #07002b; font-weight: 700; font-size: 12px; line-height: 16px; text-align: center; transform: scaleY(0); transition: transform 0.2s ease-in; }
+  .opens:is(:hover, :focus-visible) :is(.half, .inside) { transition: transform 0.42s cubic-bezier(0.3, 1.9, 0.5, 1); }
+  .opens:is(:hover, :focus-visible) .half { transform: translateY(-11px); }
+  .opens:is(:hover, :focus-visible) .half + .half { transform: translateY(11px); }
+  .opens:is(:hover, :focus-visible) .inside { transform: none; }
+  @keyframes hop { 45% { transform: translateY(var(--hop)); } }
+
+  .plain { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); transition: text-decoration-color 0.2s; }
+  .plain:hover { text-decoration-color: currentColor; }
+}
+
+/* The hero's headline takes the width it can get, and never more height than leaves room for the button. */
+.fits { font-size: clamp(3.4rem, 15.5vw, 5rem); }
+@media (min-width: 768px) { .fits { font-size: clamp(3.5rem, min(11.4vw, (100svh - 22.5rem) / 2.7), 13.5rem); } }
+
+/* The menu bar's two arrivals. Only transforms, all on one clock and with no delay: Safari lets a change of layout fall behind, and skips a
+   delayed move the second time. Whoever makes room is a little faster, so they never touch. 7.375rem is the button, the rest its margin. */
+.mark { transform: translateY(3.5rem); }
+.links { transform: translateX(calc(7.375rem + 1.25rem)); }
+@media (min-width: 768px) { .links { transform: translateX(calc(7.375rem + 1.75rem)); } }
+.offer { transform: translateX(3.5rem); }
+.mark, .offer { transition: transform 0.34s ease-out; }
+.name, .links { transition: transform 0.6s ease-out; }
+.bar[data-gone] :is(.mark, .links, .offer) { transform: none; }
+.bar[data-gone] .name { transform: translateX(2.375rem); }
+.bar[data-gone] :is(.mark, .offer) { transition-duration: 0.55s; }
+.bar[data-gone] :is(.name, .links) { transition-duration: 0.4s; }
+
+/* Before the paper is there (or without WebGL): the plain logo, in the same place. */
+.still { transition: opacity 0.3s; }
+[data-loose] .still { opacity: 0; }
+
+/* The receipt is him, much longer: the face comes out last. */
+.eyes { animation: blink 5s infinite; }
+@keyframes blink { 0%, 95%, 100% { scale: 1; } 97.5% { scale: 1 0.1; } }
+
+/* The panel's shadow is a box behind it. As a filter on the picture, Safari cuts it off in a rectangle when the picture arrives late. */
+.panel::before { content: ''; position: absolute; inset: 3% 2% 3.5%; border-radius: 1em; box-shadow: 0 0.35em 0.7em rgb(92 66 28 / 0.22); }
+
+/* The printer. The slot stays under the menu bar from the moment it gets there. All of it lies behind the paper, and its dark upper
+   half (the lid) once more in front, so the paper always goes into the dark. The shade is on the paper, where it comes out. */
+.roll { --wide: 40em; --out: min(100lvh - 3.5rem, 70em); font-size: 1rem; }
+@media (min-width: 768px) { .roll { --out: min(max(100lvh - 3.5rem, 43.9em), 70em); font-size: clamp(14px, min((100svh - 3.5rem) / 43.9, 2.1vw), 20px); } } /* 43.9em: down to the gap after the second line, where it's torn off */
+.slot { --edge: max(-0.5rem, (100% - var(--wide)) / 2 - 2rem); position: sticky; top: 3.5rem; height: 2rem; margin: 0 var(--edge) -2rem; border-radius: 6px 6px 1rem 1rem; background: linear-gradient(#02000f, #0a0040); box-shadow: inset 0 -1px #3a20e4, 0 18px 24px -8px rgb(4 0 40 / 0.55); }
+.lid { z-index: 20; height: 1rem; margin-bottom: 0; border-radius: 6px 6px 0 0; background: linear-gradient(#02000f, #05001f); box-shadow: inset 0 2px #4a31ea; }
+.sheet { position: relative; z-index: 10; max-width: var(--wide); margin: 0 auto; }
+.under-slot { position: absolute; inset: 0; pointer-events: none; }
+.shade { position: sticky; top: 4.5rem; height: 3.25rem; background: linear-gradient(rgb(6 0 50 / 0.62), rgb(20 0 110 / 0.2) 45%, transparent); }
+
+/* A document from the repo, let down over the page. The sheet keeps clear of the window's edges; the text scrolls inside it, and it
+   and its scrollbar end above the torn edge. */
+.reader { width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: clamp(1.75rem, 8svh, 4.5rem) 0.75rem; grid: minmax(0, 1fr) / minmax(0, 46rem); place-content: stretch center; align-items: start; background: none; overflow: hidden; translate: 0 -100dvh; transition: translate 0.5s cubic-bezier(0.3, 0.9, 0.3, 1), display 0.5s allow-discrete, overlay 0.5s allow-discrete; }
+.reader::backdrop { background: rgb(7 0 43 / 0.72); opacity: 0; transition: opacity 0.4s, display 0.5s allow-discrete, overlay 0.5s allow-discrete; }
+.reader[open] { display: grid; translate: 0 0; }
+.reader[open]::backdrop { opacity: 1; }
+@starting-style { .reader[open] { translate: 0 -100dvh; } .reader[open]::backdrop { opacity: 0; } }
+.reader article { --side: 1.25rem; display: flex; flex-direction: column; max-height: 100%; border-radius: 1rem 1rem 0 0; padding-bottom: calc(var(--tooth) + 0.5rem); }
+@media (min-width: 768px) { .reader article { --side: 3.5rem; } }
+.close { align-self: flex-end; margin: 1rem 1rem 0.9rem; padding: 0.45rem 1.1rem; border-radius: 9px; background: var(--color-blue); color: var(--color-cream); font-weight: 750; font-size: 1.0625rem; line-height: 1.25; cursor: pointer; transition: scale 0.3s cubic-bezier(0.3, 2.2, 0.5, 1); }
+.close:hover { scale: 1.07; }
+.close:active { scale: 0.96; }
+.doc { overflow-y: auto; overscroll-behavior: contain; outline: none; padding: 0 var(--side) 2rem; font-size: 1.0625rem; line-height: 1.55; overflow-wrap: anywhere; }
+.doc h1 { font-stretch: 75%; font-weight: 850; letter-spacing: -0.022em; line-height: 0.9; font-size: clamp(2.8rem, 9vw, 4.6rem); margin: 0.75rem 0 2rem; text-wrap: balance; overflow-wrap: normal; }
+.doc h2 { font-weight: 750; font-size: 1.5rem; line-height: 1.2; margin: 2.75rem 0 0.75rem; }
+.doc h3 { font-weight: 750; font-size: 1.2rem; line-height: 1.25; margin: 2rem 0 0.5rem; }
+.doc :is(p, ul, ol, table) { margin: 0.85rem 0; }
+.doc ul { list-style: disc; padding-left: 1.3rem; }
+.doc ol { list-style: decimal; padding-left: 1.5rem; }
+.doc li { margin: 0.5rem 0; }
+.doc :is(strong, th) { font-weight: 700; }
+.doc a { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.doc code { padding: 0.1em 0.35em; border-radius: 5px; background: rgb(28 0 202 / 0.09); font-size: 0.88em; }
+.doc :is(th, td) { padding: 0.65rem 1.25rem 0.65rem 0; border-top: 2px solid rgb(28 0 202 / 0.2); text-align: left; vertical-align: top; }
+.doc td:last-child { width: 38%; padding-right: 0; }
+
+/* Tied to the scroll. Between the docked slot and the sheet's own place lies --out of the page. While that goes by, the paper goes down
+   twice as fast as the page goes up: so it comes out of the slot exactly as far as you scroll. Until then it is torn off at --out, a
+   little more than fits under the slot; once that end is out of sight the animation is over, and the whole paper scrolls like any page. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .sheet { margin-top: var(--out); min-height: calc(100lvh - 4.5rem); view-timeline: --sheet; view-timeline-inset: 4.5rem 0; }
+    .paper, .under-slot { animation: out linear backwards; animation-timeline: --sheet; animation-range: exit-crossing calc(-1 * var(--out)) exit-crossing 0%; }
+    .under-slot { animation-name: stay; }
+  }
+}
+@keyframes out {
+  from { transform: translateY(calc(-2 * var(--out))); opacity: 0; pointer-events: none; }
+  0.1% { opacity: 1; pointer-events: auto; }
+  from, to { --cut: min(var(--out), 100%); --at: min(var(--out) - var(--tooth), 100%); }
+}
+@keyframes stay { from { transform: translateY(var(--out)); } }
+
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation: none !important; }
+}
