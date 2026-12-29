@@ -8,33 +8,32 @@ Filch works without Gmail too: card statements and PDF receipts don't need any o
 
 ## Steps
 
-1. **Create a project.** Open [console.cloud.google.com](https://console.cloud.google.com), sign in with the
-   Google account whose mail you want to scan, and create a project named `Filch`.
-2. **Enable the Gmail API.** In that project: *APIs & Services → Library → Gmail API → Enable*.
-3. **Set up the consent screen.** *Google Auth Platform → Get started* (older consoles: *APIs & Services → OAuth
-   consent screen*):
-   - App name `Filch`, your own address as support email and contact, audience **External**. Accept Google's
-     user data policy and click **Create**.
-   - Under *Audience → Test users*, click **Add users**, add your own Gmail address and **Save**. The app starts in
-     *Testing* mode, and only test users can sign in.
-   - You don't need to submit anything for verification. When you connect, Google shows a "Google hasn't verified
-     this app" warning. It's your own app, so choose *Advanced → Go to Filch*.
-4. **Create the client.** *Google Auth Platform → Clients → Create client*, application type **Desktop app**, name
-   `Filch`. Click **Download JSON** right away: Google won't show the secret again once you close that dialog.
+1. **Open Google's setup for personal use.** Go to
+   [console.cloud.google.com/auth/overview/personal](https://console.cloud.google.com/auth/overview/personal) and sign
+   in with the Google account whose mail you want to scan. The client you make here works for that account only.
+2. **Create the client.** Let Google create a new project; the name it suggests is fine. Choose **Desktop app** as the
+   application type, leave the box about an AI-powered agent empty, accept Google's terms and click **Continue**.
+3. **Click Download JSON** right away: Google won't show the secret again once you close that dialog. Treat the file
+   like a password.
+4. **Enable the Gmail API.** Open the [Gmail API page](https://console.cloud.google.com/apis/library/gmail.googleapis.com),
+   check that your new project is selected at the top, and click **Enable**.
 5. **Give it to Filch.** In Filch: *Settings → Gmail*. Drop the downloaded `client_secret_….json` there, then click
-   **Connect**. Your browser opens Google's consent screen. Allow read-only Gmail access, and you're done.
+   **Connect Gmail…** and your browser opens Google's consent screen. Choose the same account, tick the box for
+   reading your email if there is one, and allow access. You're done.
 
-### Testing mode signs you out every 7 days
+This is Google's *Personal mode*. Its clients need no verification, and Google says their sign-in doesn't run out after
+7 days.
+<!-- ponytail: connected this way on 2026-12-29; whether it outlives 7 days is Google's word until 2027-01-06. -->
 
-In *Testing* mode Google expires the sign-in after 7 days, and Filch asks you to connect again. To stop that, move
-the app to production: *Branding* needs an **Application home page** and an **Application privacy policy link**
-before *Audience → Publish app* turns on. You can use this repository's:
+## If something goes wrong
 
-- Home page: `https://github.com/yucesoymert/filch`
-- Privacy policy: `https://github.com/yucesoymert/filch/blob/main/docs/privacy.md`
-
-Then connect once more in Filch, so the new sign-in isn't a 7-day one.
-<!-- ponytail: the production path isn't verified yet (the links exist now; nobody has pressed Publish); Testing is. -->
+- **"This is a Web application client"**: the client has the wrong type. Create another one and choose **Desktop app**.
+- **"Gmail request failed (HTTP 403)"**: the Gmail API is off in your new project (step 4), or the box on the consent
+  screen was left empty (step 5). Fix it and connect again.
+- **Google says `client_user_mismatch`**: you chose another account than the one that made the client.
+- **Filch asks you to connect again every 7 days**: your client is from an older kind of project in *Testing* mode,
+  which can't be switched. In Filch, click *Settings → Gmail → Disconnect* (your entries stay), then start at step 1.
+- **A work or school account**: your organization's administrator may have to allow access to Gmail first.
 
 ## What Filch does with access
 
