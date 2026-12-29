@@ -6,6 +6,8 @@
 Filch reads the receipts already in your Gmail and the card statement your bank hands you,<br>
 and keeps one honest total in your Mac's menu bar. You don't type anything in. Free and open source.</p>
 
+<p align="center"><a href="https://filch.mertyucesoy.dev"><b>filch.mertyucesoy.dev</b></a></p>
+
 <p align="center">
 <b>No typing</b> · <b>Every card, in-store too</b> · <b>Nothing counted twice</b> · <b>Nothing leaves your Mac</b>
 </p>
