@@ -62,10 +62,10 @@ const shade = /* glsl */ `
     gl_FragColor = vec4(.03, 0., .22, 1.) * .42 * (1. - smoothstep(-22., 24., d)) * (1. + 0. * (n.x + blink + face));
   }`
 
-function ticket() {
+function ticket(title: string) {
   const canvas = Object.assign(document.createElement('canvas'), { width: PRINT.w, height: PRINT.h }), c = canvas.getContext('2d')!
   c.scale(PRINT.scale, PRINT.scale); c.textAlign = 'center'; c.textBaseline = 'middle'
-  for (const [s, y, font] of [['Filch.dmg', 52, '800 25px'], ['for your Mac', 78, '500 14px']] as const) { c.font = `${font} -apple-system, "Mona Sans Variable", sans-serif`; c.fillText(s, WIDE / 2, y) }
+  for (const [s, y, font] of [[title, 52, '800 25px'], ['for your Mac', 78, '500 14px']] as const) { c.font = `${font} -apple-system, "Mona Sans Variable", sans-serif`; c.fillText(s, WIDE / 2, y, WIDE - 28) }
   const t = new CanvasTexture(canvas); t.anisotropy = 4
   return t
 }
@@ -168,10 +168,10 @@ class Strip {
 // ---------- the page
 
 /** `canvas` starts at the top of the page and scrolls with it; he floats where `still`, the plain logo, is laid out. */
-export function start(canvas: HTMLCanvasElement, handle: HTMLElement, still: HTMLElement, on: Events) {
+export function start(canvas: HTMLCanvasElement, handle: HTMLElement, still: HTMLElement, on: Events, title: string) {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
   const gl = new WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true }) // throws without WebGL: the page then keeps the plain logo
-  const scene = new Scene(), camera = new PerspectiveCamera(45, 1, 10, 10000), words = ticket()
+  const scene = new Scene(), camera = new PerspectiveCamera(45, 1, 10, 10000), words = ticket(title)
   const him = new Strip(LONG, words, 1), piece = new Strip(118, words, 0)
   scene.add(...him.meshes, ...piece.meshes)
   let w = 0, h = 0, falling = false

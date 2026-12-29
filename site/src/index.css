@@ -24,22 +24,23 @@ body { overflow-x: clip; font-size: 1.125rem; line-height: 1.5; }
   .button {
     --tooth: 7px;
     display: inline-block; padding: 1rem 1.9rem calc(1rem + var(--tooth)); background: var(--color-cream); color: var(--color-blue); white-space: nowrap;
-    font-weight: 750; font-size: 1.25rem; line-height: 1.2; border-radius: 12px 12px 0 0; margin-bottom: 0; transition: padding-bottom 0.25s cubic-bezier(0.3, 1.8, 0.5, 1), margin-bottom 0.25s cubic-bezier(0.3, 1.8, 0.5, 1);
+    cursor: default; font-weight: 750; font-size: 1.25rem; line-height: 1.2; border-radius: 12px 12px 0 0; margin-bottom: 0; transition: padding-bottom 0.25s cubic-bezier(0.3, 1.8, 0.5, 1), margin-bottom 0.25s cubic-bezier(0.3, 1.8, 0.5, 1);
   }
-  .button:hover { padding-bottom: calc(1rem + var(--tooth) + 7px); margin-bottom: -7px; }
-  .button:active { padding-bottom: calc(1rem + var(--tooth) + 14px); margin-bottom: -14px; }
+  .button:any-link { cursor: pointer; }
+  .button:any-link:hover { padding-bottom: calc(1rem + var(--tooth) + 7px); margin-bottom: -7px; }
+  .button:any-link:active { padding-bottom: calc(1rem + var(--tooth) + 14px); margin-bottom: -14px; }
 
   /* The download in the menu bar. Under the pointer a dark shutter comes down and somebody swaps the letters. */
-  .take { position: relative; display: inline-grid; width: 7.375rem; overflow: hidden; padding: 0.45rem 1rem; border-radius: 9px; background: var(--color-cream); color: var(--color-blue); font-weight: 750; font-size: 1.0625rem; line-height: 1.25; transform-origin: 100% 50%; transition: rotate 0.45s cubic-bezier(0.3, 2.2, 0.5, 1), scale 0.45s cubic-bezier(0.3, 2.2, 0.5, 1); }
+  .take { position: relative; display: inline-grid; justify-content: center; width: 7.375rem; overflow: hidden; padding: 0.45rem 1rem; border-radius: 9px; background: var(--color-cream); color: var(--color-blue); font-weight: 750; font-size: 1.0625rem; line-height: 1.25; transform-origin: 100% 50%; transition: rotate 0.45s cubic-bezier(0.3, 2.2, 0.5, 1), scale 0.45s cubic-bezier(0.3, 2.2, 0.5, 1); }
   .take::before { content: ''; position: absolute; inset: 0; background: #07002b; translate: 0 -101%; transition: translate 0.38s cubic-bezier(0.6, 0, 0.2, 1); }
   .take span { position: relative; grid-area: 1 / 1; justify-self: center; white-space: pre; }
   .take i { display: inline-block; font-style: normal; transition: translate 0.38s cubic-bezier(0.3, 1.35, 0.5, 1) calc(var(--n) * 24ms); }
   .take span + span { color: var(--color-cream); }
   .take span + span i { translate: 0 -200%; }
-  .take:is(:hover, :focus-visible) { rotate: -2.5deg; scale: 1.07; background: #07002b; transition: rotate 0.45s cubic-bezier(0.3, 2.2, 0.5, 1), scale 0.45s cubic-bezier(0.3, 2.2, 0.5, 1), background-color 0.38s step-end; }
-  .take:is(:hover, :focus-visible)::before, .take:is(:hover, :focus-visible) span + span i { translate: 0 0; }
-  .take:is(:hover, :focus-visible) span:first-child i { translate: 0 200%; }
-  .take:active { scale: 0.96; }
+  .take:any-link:is(:hover, :focus-visible) { rotate: -2.5deg; scale: 1.07; background: #07002b; transition: rotate 0.45s cubic-bezier(0.3, 2.2, 0.5, 1), scale 0.45s cubic-bezier(0.3, 2.2, 0.5, 1), background-color 0.38s step-end; }
+  .take:any-link:is(:hover, :focus-visible)::before, .take:any-link:is(:hover, :focus-visible) span + span i { translate: 0 0; }
+  .take:any-link:is(:hover, :focus-visible) span:first-child i { translate: 0 200%; }
+  .take:any-link:active { scale: 0.96; }
 
   /* "Is it safe?" He swaps two letters, and it is. The distances are the widths of s, t, i and a space in Mona Sans. */
   .asks > span { white-space: pre; }
