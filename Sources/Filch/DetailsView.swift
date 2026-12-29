@@ -701,26 +701,22 @@ private struct PalettePicker: View {
     @Binding var palette: ChartPalette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Chart Colors").font(.headline)
             ForEach(ChartPalette.allCases) { p in
                 Button { palette = p } label: {
-                    VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) {
+                        Text(p.title).font(.callout).frame(width: 46, alignment: .leading)
                         HStack(spacing: 0) {
                             ForEach(p.colors.indices.dropLast(), id: \.self) { p.colors[$0] }
                         }
-                        .frame(width: 220, height: 30)
+                        .frame(width: 196, height: 26)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .overlay {
                             RoundedRectangle(cornerRadius: 7, style: .continuous)
                                 .strokeBorder(p == palette ? Color.accentColor : .black.opacity(0.1), lineWidth: p == palette ? 2 : 0.5)
                         }
-                        HStack {
-                            Text(p.title)
-                            Spacer()
-                            if p == palette { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
-                        }
-                        .font(.callout)
+                        Image(systemName: "checkmark").foregroundStyle(Color.accentColor).opacity(p == palette ? 1 : 0)
                     }
                     .contentShape(Rectangle())
                 }
