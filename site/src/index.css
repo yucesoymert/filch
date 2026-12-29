@@ -1,10 +1,14 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/mona-sans/wdth.css';
 
+/* Until Mona Sans is here: Arial at its width and height, so that nothing jumps when it comes. The first is for the headlines. */
+@font-face { font-family: 'Mona Sans Wait'; font-stretch: 75%; font-weight: 200 900; src: local('Arial Bold'), local('Roboto Bold'), local('Liberation Sans Bold'); size-adjust: 73.5%; ascent-override: 148%; descent-override: 43.5%; line-gap-override: 0%; }
+@font-face { font-family: 'Mona Sans Wait'; font-weight: 200 900; src: local('Arial'), local('Roboto'), local('Liberation Sans'); size-adjust: 104.5%; ascent-override: 104.3%; descent-override: 30.6%; line-gap-override: 0%; }
+
 @theme {
   --color-blue: #1c00ca;
   --color-cream: #f7ead8;
-  --font-sans: 'Mona Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Mona Sans Variable', 'Mona Sans Wait', ui-sans-serif, system-ui, sans-serif;
 }
 
 html { background: var(--color-blue); color: var(--color-cream); -webkit-font-smoothing: antialiased; }
@@ -96,14 +100,14 @@ body { overflow-x: clip; font-size: 1.125rem; line-height: 1.5; }
 .panel::before { content: ''; position: absolute; inset: 3% 2% 3.5%; border-radius: 1em; box-shadow: 0 0.35em 0.7em rgb(92 66 28 / 0.22); }
 
 /* The printer. The slot stays under the menu bar from the moment it gets there. All of it lies behind the paper, and its dark upper
-   half (the lid) once more in front, so the paper always goes into the dark. The shade is on the paper, where it comes out. */
-.roll { --wide: 40em; --out: min(100lvh - 3.5rem, 70em); font-size: 1rem; }
+   half (the lid) once more in front, so the paper always goes into the dark. The shade on the paper hangs from the
+   lid: animations tied to the scroll can run a few frames late, and as a part of the paper it came loose from the slot. */
+.roll { timeline-scope: --sheet; --wide: 40em; --out: min(100lvh - 3.5rem, 70em); font-size: 1rem; }
 @media (min-width: 768px) { .roll { --out: min(max(100lvh - 3.5rem, 43.9em), 70em); font-size: clamp(14px, min((100svh - 3.5rem) / 43.9, 2.1vw), 20px); } } /* 43.9em: down to the gap after the second line, where it's torn off */
 .slot { --edge: max(-0.5rem, (100% - var(--wide)) / 2 - 2rem); position: sticky; top: 3.5rem; height: 2rem; margin: 0 var(--edge) -2rem; border-radius: 6px 6px 1rem 1rem; background: linear-gradient(#02000f, #0a0040); box-shadow: inset 0 -1px #3a20e4, 0 18px 24px -8px rgb(4 0 40 / 0.55); }
 .lid { z-index: 20; height: 1rem; margin-bottom: 0; border-radius: 6px 6px 0 0; background: linear-gradient(#02000f, #05001f); box-shadow: inset 0 2px #4a31ea; }
 .sheet { position: relative; z-index: 10; max-width: var(--wide); margin: 0 auto; }
-.under-slot { position: absolute; inset: 0; pointer-events: none; }
-.shade { position: sticky; top: 4.5rem; height: 3.25rem; background: linear-gradient(rgb(6 0 50 / 0.62), rgb(20 0 110 / 0.2) 45%, transparent); }
+.lid::after { content: ''; position: absolute; inset: 100% 0 auto; width: min(var(--wide), 100% - 1rem); height: 3.25rem; margin: auto; transform-origin: top; pointer-events: none; background: linear-gradient(rgb(6 0 50 / 0.62), rgb(20 0 110 / 0.2) 45%, transparent); }
 
 /* A document from the repo, let down over the page. The sheet keeps clear of the window's edges; the text scrolls inside it, and it
    and its scrollbar end above the torn edge. */
@@ -136,17 +140,16 @@ body { overflow-x: clip; font-size: 1.125rem; line-height: 1.5; }
    little more than fits under the slot; once that end is out of sight the animation is over, and the whole paper scrolls like any page. */
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
-    .sheet { margin-top: var(--out); min-height: calc(100lvh - 4.5rem); view-timeline: --sheet; view-timeline-inset: 4.5rem 0; }
-    .paper, .under-slot { animation: out linear backwards; animation-timeline: --sheet; animation-range: exit-crossing calc(-1 * var(--out)) exit-crossing 0%; }
-    .under-slot { animation-name: stay; }
+    .sheet { margin-top: var(--out); min-height: calc(100lvh - 4.5rem); view-timeline: --sheet; view-timeline-inset: 4.5rem 0; clip-path: inset(calc(-1 * var(--out)) -100vw -100vh); } /* until the slot docks, this ends at the lid: no paper above it */
+    .paper { animation: out 1s linear backwards, cut 1s linear backwards; /* the 1s means nothing here, but without it the build writes 0s */ animation-timeline: --sheet; animation-range: exit-crossing calc(-1 * var(--out)) exit-crossing 0%; }
+    .lid::after { animation: grow linear backwards; animation-timeline: --sheet; animation-range: exit-crossing calc(-1 * var(--out)) exit-crossing calc(3.25rem - var(--out)); } /* never longer than the paper that is out */
   }
 }
 @keyframes out {
-  from { transform: translateY(calc(-2 * var(--out))); opacity: 0; pointer-events: none; }
-  0.1% { opacity: 1; pointer-events: auto; }
-  from, to { --cut: min(var(--out), 100%); --at: min(var(--out) - var(--tooth), 100%); }
+  from { transform: translateY(calc(-2 * var(--out))); } /* nothing but transform in here, or the browser moves the paper a few frames behind the page */
 }
-@keyframes stay { from { transform: translateY(var(--out)); } }
+@keyframes cut { from, to { --cut: min(var(--out), 100%); --at: min(var(--out) - var(--tooth), 100%); } }
+@keyframes grow { from { transform: scaleY(0); } }
 
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 @media (prefers-reduced-motion: reduce) {
