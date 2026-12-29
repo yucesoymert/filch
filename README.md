@@ -97,7 +97,7 @@ The [privacy policy](docs/privacy.md) has every detail.
 - **Works in the background.** Opening a month you've never looked at starts one quiet scan. Close the panel and it
   keeps going, and the totals count up as receipts land.
 - **Dresses for the dark.** Light mode is warm receipt paper. Dark mode comes in two themes: Dark, macOS's own gray,
-  and Midnight, a violet navy. The chart has five palettes of its own.
+  and Midnight, a violet navy. The chart has seven palettes of its own, from Pastel to plain black Ink.
 - **Shares nicely.** Export a month as a PNG or PDF. Email addresses, card digits and invoice numbers stay out.
 
 **Coming next:** adding a payment by hand, automatic background sync, statements from more banks, linking refunds to
