@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import gmail from '../../docs/gmail-setup.md'
 import privacy from '../../docs/privacy.md'
+import { start } from './thief.ts'
 
 const REPO = 'https://github.com/yucesoymert/filch'
 // On this Mac the DMG from ./make-dmg.sh; on the built site always the newest release.
@@ -31,12 +32,10 @@ export default function App() {
   const [pull, setPull] = useState<'idle' | 'pulling' | 'armed'>('idle')
 
   useEffect(() => {
-    let left = false
-    import('./thief.ts').then(({ start }) => {
-      if (left) return
+    try {
       him.current = start(canvas.current!, handle.current!, still.current!, { ready: () => setLoose(true), pull: setPull, torn: () => { if (!SOON) save(); setSaved(true) } }, SOON ? 'Coming soon' : 'Filch.dmg')
-    }).catch(() => {}) // no WebGL: the page works without him
-    return () => { left = true; him.current?.stop(); him.current = null }
+    } catch {} // no WebGL: the page works without him
+    return () => { him.current?.stop(); him.current = null }
   }, [])
 
   useEffect(() => { // the menu bar offers the download only while the big button is out of sight

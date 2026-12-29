@@ -1,14 +1,10 @@
-import {
-  BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, DynamicDrawUsage, Mesh, PerspectiveCamera, Scene, ShaderMaterial, WebGLRenderer,
-} from 'three'
-
 // The thief: the logo as a real piece of paper, in the air next to the headline. His mask is always flat; only the paper under
 // it bends. Every frame a mesh is laid along his middle line, with folds, a turn towards the pointer, and light. Pull him down
 // far enough and let go: a piece comes off, and that is the download.
 
 const WIDE = 150, K = WIDE / 27 // the logo is 27 × 34
 const FACE = 21 * K, LONG = 34 * K, BITE = 2.6 * K
-const JOINTS = 34, ACROSS = 6, STEP = 1 / 120
+const JOINTS = 34, ACROSS = 6, CORNERS = (JOINTS + 1) * (ACROSS + 1), STEP = 1 / 120
 const PRINT = { w: 450, h: 354, scale: 3 }
 const TEAR = 34 // how far he has to be pulled, in his own units
 
@@ -20,19 +16,21 @@ export type Events = { ready(): void; pull(state: 'idle' | 'pulling' | 'armed'):
 
 // ---------- how he looks
 
-const vertex = /* glsl */ `
-  attribute vec2 place; varying vec2 p; varying vec3 n;
-  void main() { p = place; n = normal; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`
+// `view`: 2 / width, 2 / height and 1 / the eye's distance, so that whatever lies in the page's plane is drawn at its size in CSS pixels.
+const vertex = /* glsl */ `#version 300 es
+  layout(location = 0) in vec3 position; layout(location = 1) in vec3 normal; layout(location = 2) in vec2 place;
+  uniform vec3 view; out vec2 p; out vec3 n;
+  void main() { p = place; n = normal; gl_Position = vec4(position.xy * view.xy, 0., 1. - position.z * view.z); }`
 
 // p: across (-75..75) and down from the top of his head, in his own units
-const shape = /* glsl */ `
-  varying vec2 p; varying vec3 n;
+const shape = /* glsl */ `#version 300 es
+  precision highp float;
+  in vec2 p; in vec3 n; out vec4 color;
   uniform float len, blink, face;
   float box(vec2 q, vec2 h, float r) { vec2 d = abs(q) - h + r; return length(max(d, 0.)) + min(max(d.x, d.y), 0.) - r; }
   float teeth(float x) { return ${BITE.toFixed(2)} * abs(fract(x / 37.5 + .5) - .5) * 2.; }`
 
-const paper = /* glsl */ `
-  ${shape}
+const paper = /* glsl */ `${shape}
   uniform sampler2D print;
   void main() {
     float d = box(p - vec2(0., len * .5 + 40.), vec2(75., len * .5 + 40.), face > .5 ? ${(3.4 * K).toFixed(2)} : 1.);
@@ -48,26 +46,24 @@ const paper = /* glsl */ `
     vec3 m = normalize(gl_FrontFacing ? n : -n);
     float lit = dot(m, normalize(vec3(-.5, .55, .68)));
     vec3 c = gl_FrontFacing ? vec3(.969, .918, .847) : vec3(.9, .84, .78);
-    float ink = texture2D(print, vec2(p.x / 150. + .5, 1. - p.y / ${(PRINT.h / PRINT.scale).toFixed(1)})).a * (gl_FrontFacing ? 1. : .1) * (1. - face); // only the torn piece has words on it
+    float ink = texture(print, vec2(p.x / 150. + .5, 1. - p.y / ${(PRINT.h / PRINT.scale).toFixed(1)})).a * (gl_FrontFacing ? 1. : .1) * (1. - face); // only the torn piece has words on it
     c = mix(c, vec3(.11, 0., .792), ink);
     c *= mix(vec3(.8, .75, .88), vec3(1.), smoothstep(-.1, .66, lit)); // his shadows take a little of the page's blue
     c += .07 * smoothstep(.86, 1., lit);
-    gl_FragColor = vec4(c * a, a);
+    color = vec4(c * a, a);
   }`
 
-const shade = /* glsl */ `
-  ${shape}
+const shade = /* glsl */ `${shape}
   void main() {
     float d = box(p - vec2(0., len * .5), vec2(72., len * .5), 20.);
-    gl_FragColor = vec4(.03, 0., .22, 1.) * .42 * (1. - smoothstep(-22., 24., d)) * (1. + 0. * (n.x + blink + face));
+    color = vec4(.03, 0., .22, 1.) * .42 * (1. - smoothstep(-22., 24., d));
   }`
 
 function ticket(title: string) {
   const canvas = Object.assign(document.createElement('canvas'), { width: PRINT.w, height: PRINT.h }), c = canvas.getContext('2d')!
   c.scale(PRINT.scale, PRINT.scale); c.textAlign = 'center'; c.textBaseline = 'middle'
   for (const [s, y, font] of [[title, 52, '800 25px'], ['for your Mac', 78, '500 14px']] as const) { c.font = `${font} -apple-system, "Mona Sans Variable", sans-serif`; c.fillText(s, WIDE / 2, y, WIDE - 28) }
-  const t = new CanvasTexture(canvas); t.anisotropy = 4
-  return t
+  return canvas
 }
 
 // ---------- a strip of paper
@@ -76,25 +72,9 @@ class Strip {
   x = new Float32Array(JOINTS + 1); y = new Float32Array(JOINTS + 1)
   px = new Float32Array(JOINTS + 1); py = new Float32Array(JOINTS + 1)
   len: number; scale = 1; turn = 0; stir = 0
-  uniforms
-  meshes: Mesh[]
-  constructor(len: number, print: CanvasTexture, face: number) {
-    this.len = len
-    this.uniforms = { len: { value: len }, blink: { value: 0 }, face: { value: face }, print: { value: print } }
-    const make = (fragmentShader: string, order: number) => {
-      const g = new BufferGeometry(), count = (JOINTS + 1) * (ACROSS + 1), index: number[] = []
-      for (const [name, size] of [['position', 3], ['normal', 3], ['place', 2]] as const) g.setAttribute(name, new BufferAttribute(new Float32Array(count * size), size).setUsage(DynamicDrawUsage))
-      for (let i = JOINTS - 1; i >= 0; i--) for (let j = 0; j < ACROSS; j++) { // the head last: his face is never under his own paper
-        const a = i * (ACROSS + 1) + j, b = a + ACROSS + 1
-        index.push(a, b, a + 1, a + 1, b, b + 1)
-      }
-      g.setIndex(index)
-      const m = new Mesh(g, new ShaderMaterial({ vertexShader: vertex, fragmentShader, uniforms: this.uniforms, side: DoubleSide, transparent: true, premultipliedAlpha: true, depthTest: false }))
-      m.frustumCulled = false; m.renderOrder = order
-      return m
-    }
-    this.meshes = [make(shade, 0), make(paper, 1)]
-  }
+  face: number
+  shadow = new Float32Array(CORNERS * 8); paper = new Float32Array(CORNERS * 8) // per corner: position 3, normal 3, place 2
+  constructor(len: number, face: number) { this.len = len; this.face = face }
   put(x: number, y: number) {
     for (let i = 0; i <= JOINTS; i++) { this.x[i] = this.px[i] = x; this.y[i] = this.py[i] = y + (i / JOINTS) * this.len * this.scale }
   }
@@ -128,39 +108,82 @@ class Strip {
       for (let i = 0; i + span <= n; i++) spread(i, i + span, least, true, 0.3)
     }
   }
-  /** Lay the meshes along the chain. */
+  /** Lay the corners along the chain. */
   lay(t: number, w: number, h: number) {
-    this.uniforms.len.value = this.len
     const { x, y } = this, k = this.scale
-    for (const mesh of this.meshes) {
-      const shadow = mesh === this.meshes[0], pad = shadow ? 34 : 2, half = shadow ? 104 : 77
-      const at = mesh.geometry.attributes, pos = at.position.array, nor = at.normal.array, place = at.place.array
-      for (let i = 0, v = 0; i <= JOINTS; i++) {
+    for (const to of [this.shadow, this.paper]) {
+      const shadow = to === this.shadow, pad = shadow ? 34 : 2, half = shadow ? 104 : 77
+      for (let i = 0, o = 0; i <= JOINTS; i++) {
         const s = mix(-pad, this.len + pad, i / JOINTS), f = clamp((s / this.len) * JOINTS, 0, JOINTS), a = Math.min(Math.floor(f), JOINTS - 1), u = f - a, over = s < 0 ? s : Math.max(s - this.len, 0)
         const a0 = Math.max(a - 1, 0), b1 = Math.min(a + 2, JOINTS)
         let tx = mix(x[a + 1] - x[a0], x[b1] - x[a], u), ty = mix(y[a + 1] - y[a0], y[b1] - y[a], u)
         const d = Math.hypot(tx, ty) || 1; tx /= d; ty /= d
         const cx = mix(x[a], x[a + 1], u) + tx * over * k, cy = mix(y[a], y[a + 1], u) + ty * over * k
         // out of the plane: folds that travel down him, and the turn of the strip about its own middle line
-        const loose = this.uniforms.face.value ? clamp((s - FACE) / 150) : clamp((s - 40) / 260), fold = (9 + 16 * this.stir) * loose, phase = s * 0.017 - t * 2.3
+        const loose = this.face ? clamp((s - FACE) / 150) : clamp((s - 40) / 260), fold = (9 + 16 * this.stir) * loose, phase = s * 0.017 - t * 2.3
         const z = fold * Math.sin(phase), dz = fold * 0.017 * Math.cos(phase)
         const roll = this.turn * (1 - 0.6 * loose) + (0.1 + 0.5 * this.stir) * loose * Math.sin(s * 0.011 - t * 1.6 + 1)
         const cos = Math.cos(roll), sin = Math.sin(roll), sx = -ty * -1, sy = tx // to his right, with y down
-        for (let j = 0; j <= ACROSS; j++, v++) {
+        for (let j = 0; j <= ACROSS; j++) {
           const c = (j / ACROSS) * 2 - 1, m = c * half, cup = 0.16 * c
           let wx = cx + sx * m * cos * k, wy = cy - sy * m * cos * k
           const wz = (z + m * sin + 5 * c * c) * k
           if (shadow) { wx += (13 + wz * 0.2) * k; wy += (20 + wz * 0.35) * k }
-          pos[v * 3] = wx - w / 2; pos[v * 3 + 1] = h / 2 - wy; pos[v * 3 + 2] = shadow ? 0 : wz
+          to[o++] = wx - w / 2; to[o++] = h / 2 - wy; to[o++] = shadow ? 0 : wz
           // normal: across × towards the head, in the world's axes (y up)
           const ax = sx * cos, ay = sy * cos, az = sin, ux = -tx, uy = ty, uz = -dz
           let nx = ay * uz - az * uy, ny = az * ux - ax * uz, nz = ax * uy - ay * ux
           nx -= ax * cup; ny -= ay * cup; nz -= az * cup
-          nor[v * 3] = nx; nor[v * 3 + 1] = ny; nor[v * 3 + 2] = nz
-          place[v * 2] = m; place[v * 2 + 1] = s
+          to[o++] = nx; to[o++] = ny; to[o++] = nz; to[o++] = m; to[o++] = s
         }
       }
-      at.position.needsUpdate = at.normal.needsUpdate = at.place.needsUpdate = true
+    }
+  }
+}
+
+// ---------- drawing
+
+/** Plain WebGL 2: two programs, one buffer that every strip goes through, one picture of the words. Throws without WebGL. */
+function pen(canvas: HTMLCanvasElement, title: string) {
+  const gl = canvas.getContext('webgl2', { depth: false, antialias: false })! // the shader smooths his edges itself
+  if (!gl) throw new Error('no WebGL')
+  const index: number[] = []
+  for (let i = JOINTS - 1; i >= 0; i--) for (let j = 0; j < ACROSS; j++) { // the head last: his face is never under his own paper
+    const a = i * (ACROSS + 1) + j, b = a + ACROSS + 1
+    index.push(a, b, a + 1, a + 1, b, b + 1)
+  }
+  const program = (look: string) => {
+    const it = gl.createProgram()
+    for (const [kind, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, look]] as const) {
+      const part = gl.createShader(kind)!; gl.shaderSource(part, source); gl.compileShader(part); gl.attachShader(it, part)
+    }
+    gl.linkProgram(it)
+    return { it, at: Object.fromEntries(['view', 'len', 'blink', 'face'].map((name) => [name, gl.getUniformLocation(it, name)])) }
+  }
+  let looks: Record<'shadow' | 'paper', ReturnType<typeof program>>
+  const ready = () => {
+    looks = { shadow: program(shade), paper: program(paper) }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(index), gl.STATIC_DRAW)
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
+    for (const [at, size, from] of [[0, 3, 0], [1, 3, 12], [2, 2, 24]]) { gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, size, gl.FLOAT, false, 32, from) }
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ticket(title)); gl.generateMipmap(gl.TEXTURE_2D)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+  }
+  ready()
+  if (!gl.isContextLost() && !gl.getProgramParameter(looks!.paper.it, gl.LINK_STATUS)) throw new Error('no shader')
+  canvas.addEventListener('webglcontextlost', (e) => e.preventDefault()) // a phone takes it away in the background, and gives it back
+  canvas.addEventListener('webglcontextrestored', ready)
+  return (strips: Strip[], blink: number, w: number, h: number) => {
+    gl.viewport(0, 0, canvas.width, canvas.height); gl.clear(gl.COLOR_BUFFER_BIT)
+    for (const kind of ['shadow', 'paper'] as const) { // all shadows first
+      const { it, at } = looks[kind]
+      gl.useProgram(it); gl.uniform3f(at.view, 2 / w, 2 / h, (2 * Math.tan(Math.PI / 8)) / h); gl.uniform1f(at.blink, blink)
+      for (const strip of strips) {
+        gl.uniform1f(at.len, strip.len); gl.uniform1f(at.face, strip.face)
+        gl.bufferData(gl.ARRAY_BUFFER, strip[kind], gl.DYNAMIC_DRAW); gl.drawElements(gl.TRIANGLES, index.length, gl.UNSIGNED_SHORT, 0)
+      }
     }
   }
 }
@@ -170,17 +193,15 @@ class Strip {
 /** `canvas` starts at the top of the page and scrolls with it; he floats where `still`, the plain logo, is laid out. */
 export function start(canvas: HTMLCanvasElement, handle: HTMLElement, still: HTMLElement, on: Events, title: string) {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
-  const gl = new WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true }) // throws without WebGL: the page then keeps the plain logo
-  const scene = new Scene(), camera = new PerspectiveCamera(45, 1, 10, 10000), words = ticket(title)
-  const him = new Strip(LONG, words, 1), piece = new Strip(118, words, 0)
-  scene.add(...him.meshes, ...piece.meshes)
+  const draw = pen(canvas, title) // throws without WebGL: the page then keeps the plain logo
+  const him = new Strip(LONG, 1), piece = new Strip(118, 0)
   let w = 0, h = 0, falling = false
   const home = { x: 0, y: 0 }
 
   const measure = () => {
     w = canvas.clientWidth; h = canvas.clientHeight
-    gl.setPixelRatio(Math.min(devicePixelRatio, 2)); gl.setSize(w, h, false)
-    camera.aspect = w / h; camera.position.z = h / 2 / Math.tan((camera.fov * Math.PI) / 360); camera.updateProjectionMatrix()
+    const sharp = Math.min(devicePixelRatio, 2), wide = Math.floor(w * sharp), high = Math.floor(h * sharp)
+    if (canvas.width !== wide || canvas.height !== high) { canvas.width = wide; canvas.height = high } // setting them empties it, also to the same size
     const r = still.getBoundingClientRect()
     him.scale = r.width / WIDE; home.x = r.x + scrollX + r.width / 2; home.y = r.y + scrollY + r.height / 2
   }
@@ -240,20 +261,19 @@ export function start(canvas: HTMLCanvasElement, handle: HTMLElement, still: HTM
     const eye = hand.x > -900 && !calm ? clamp((hand.x - home.x) / 500, -1, 1) : 0
     him.turn += (eye * 0.34 + (calm ? 0 : 0.1 * Math.sin(t * 0.7)) - him.turn) * (1 - Math.exp(-dt * 4))
     if (t > blinkAt + 0.16) blinkAt = t + (Math.random() < 0.25 ? 0.12 : 2 + Math.random() * 3.5)
-    him.uniforms.blink.value = hand.held ? 0.75 : calm ? 0 : clamp(1 - Math.abs(t - blinkAt - 0.08) / 0.08)
+    const blink = hand.held ? 0.75 : calm ? 0 : clamp(1 - Math.abs(t - blinkAt - 0.08) / 0.08)
     piece.turn = Math.sin(t * 2.1) * 0.7; piece.stir = 0.5
     him.len = LONG + Math.max(more.at, -12)
     const bob = calm ? 0 : 5.5 * k * Math.sin(t * 1.15)
     him.pose(home.x + dx.at, home.y + dy.at + bob, tilt.at, bend.at)
     him.lay(t, w, h); if (falling) piece.lay(t, w, h)
-    for (const m of piece.meshes) m.visible = falling
-    const wide = WIDE * k // the invisible grip that lies on him
-    Object.assign(handle.style, { width: `${wide}px`, height: `${him.len * k}px`, transformOrigin: '50% 0', transform: `translate(${him.x[0] - wide / 2}px,${him.y[0]}px) rotate(${-tilt.at}rad)` })
-    gl.render(scene, camera)
+    handle.style.transform = `translate(${him.x[0] - WIDE / 2}px,${him.y[0]}px) rotate(${-tilt.at}rad) scale(${k},${(him.len / LONG) * k})` // the invisible grip that lies on him. Only a transform: no layout
+    draw(falling ? [him, piece] : [him], blink, w, h)
   }
 
+  Object.assign(handle.style, { width: `${WIDE}px`, height: `${LONG}px`, transformOrigin: '50% 0' })
   measure()
-  const sized = new ResizeObserver(measure); sized.observe(canvas); sized.observe(still); addEventListener('resize', measure)
+  const sized = new ResizeObserver(measure); sized.observe(canvas); for (const it of still.parentElement!.children) sized.observe(it); /* the words beside him move him too */ addEventListener('resize', measure)
   const awake = () => { cancelAnimationFrame(frame); if (!document.hidden) { last = performance.now(); frame = requestAnimationFrame(tick) } }
   const watch = new IntersectionObserver(([e]) => { here = e.isIntersecting; awake() }, { rootMargin: '-45px 0px 0px' }); watch.observe(handle.parentElement!)
   document.addEventListener('visibilitychange', awake); on.ready()
@@ -263,7 +283,7 @@ export function start(canvas: HTMLCanvasElement, handle: HTMLElement, still: HTM
     stop() {
       cancelAnimationFrame(frame); sized.disconnect(); watch.disconnect(); removeEventListener('resize', measure); removeEventListener('pointermove', move)
       document.removeEventListener('visibilitychange', awake); handle.removeEventListener('pointerdown', down); handle.removeEventListener('pointerup', up)
-      handle.removeEventListener('pointercancel', drop); gl.dispose()
+      handle.removeEventListener('pointercancel', drop)
     },
   }
 }
