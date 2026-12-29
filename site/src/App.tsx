@@ -97,7 +97,6 @@ export default function App() {
                 <p className="mt-8 border-t-4 border-dotted border-blue pt-6 text-[0.9em] leading-[1.4] text-pretty md:mt-[0.9em] md:pt-[1em]">
                   Try Sample Data needs nothing connected. Gmail takes <a className="plain" href="#gmail">a Google client of your own</a>: about five minutes, once. Receipts from any shop take macOS 26 with Apple Intelligence; statements are tested with QNB so far.
                 </p>
-                <div aria-hidden className="under-slot"><div className="shade" /></div>
               </div>
             </div>
           </div>
