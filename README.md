@@ -6,15 +6,15 @@
 Filch reads the receipts already in your Gmail and the card statement your bank hands you,<br>
 and keeps one honest total in your Mac's menu bar. You don't type anything in. Free and open source.</p>
 
-<p align="center"><a href="https://filch.mertyucesoy.dev"><b>filch.mertyucesoy.dev</b></a></p>
+<p align="center"><a href="https://github.com/yucesoymert/filch/releases/latest/download/Filch.dmg"><b>Download for Mac</b></a> · <a href="https://filch.mertyucesoy.dev">filch.mertyucesoy.dev</a></p>
 
 <p align="center">
 <b>No typing</b> · <b>Every card, in-store too</b> · <b>Nothing counted twice</b> · <b>Nothing leaves your Mac</b>
 </p>
 
-> **Heads up: early days.** It works on my Mac and reads real receipts and statements, but there's nothing to download
-> yet. Until there is, you can [build it yourself](#build-it-yourself) and look around with made-up payments, no Gmail
-> needed. The [plan](docs/plan.md) shows where it's headed.
+> **Heads up: early days.** This is the first version. It works on my Mac and reads real receipts and statements, and
+> **Try Sample Data** lets you look around with made-up payments, no Gmail needed. It's built for Intel Macs too, but
+> hasn't been tried on one yet. The [plan](docs/plan.md) shows where it's headed.
 
 **What you need:** macOS 14 or later. Reading receipts from any store takes macOS 26 with Apple Intelligence turned on;
 other Macs read App Store receipts and card statements.
@@ -132,11 +132,12 @@ card statement, the book from a PDF receipt, the rest from Gmail. The total is i
 
 ## How it works
 
-1. **Connect Gmail once** with your own Google client ([5-minute setup](docs/gmail-setup.md)). Filch scans the month
+1. **Install it.** Open `Filch.dmg` and drag Filch onto Applications. He has no window: look in the menu bar.
+2. **Connect Gmail once** with your own Google client ([5-minute setup](docs/gmail-setup.md)). Filch scans the month
    you open and catches receipts that arrive later.
-2. **Add your card statement** at the end of the month (optional). Filch reads it line by line and leaves out what
+3. **Add your card statement** at the end of the month (optional). Filch reads it line by line and leaves out what
    Gmail already had.
-3. **Look.** The panel holds this month's total; Details shows where it went.
+4. **Look.** The panel holds this month's total; Details shows where it went.
 
 ## Build it yourself
 

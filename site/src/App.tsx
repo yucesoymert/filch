@@ -6,9 +6,7 @@ import { start } from './thief.ts'
 const REPO = 'https://github.com/yucesoymert/filch'
 // On this Mac the DMG from ./make-dmg.sh; on the built site always the newest release.
 const DMG = import.meta.env.DEV ? '/Filch.dmg' : `${REPO}/releases/latest/download/Filch.dmg`
-// There is no signed release yet. Once Filch.dmg is on GitHub Releases, make this false: the download is back, everywhere.
-const SOON: boolean = true
-const ON_ITS_WAY = SOON ? 'That’s all he has for now. The app is coming soon.' : 'Filch.dmg is on its way. Open it and drag Filch onto Applications.'
+const ON_ITS_WAY = 'Filch.dmg is on its way. Open it and drag Filch onto Applications.'
 
 const DOCS: Record<string, string> = { privacy, gmail } // opened by #privacy and #gmail
 
@@ -33,7 +31,7 @@ export default function App() {
 
   useEffect(() => {
     try {
-      him.current = start(canvas.current!, handle.current!, still.current!, { ready: () => setLoose(true), pull: setPull, torn: () => { if (!SOON) save(); setSaved(true) } }, SOON ? 'Coming soon' : 'Filch.dmg')
+      him.current = start(canvas.current!, handle.current!, still.current!, { ready: () => setLoose(true), pull: setPull, torn: () => { save(); setSaved(true) } }, 'Filch.dmg')
     } catch {} // no WebGL: the page works without him
     return () => { him.current?.stop(); him.current = null }
   }, [])
@@ -44,7 +42,7 @@ export default function App() {
     return () => watch.disconnect()
   }, [])
 
-  const hint = pull === 'armed' ? (SOON ? 'Now let go.' : 'Let go to download.') : pull === 'pulling' ? 'Keep pulling.' : saved ? ON_ITS_WAY : loose ? (SOON ? 'Until then, pull him down.' : 'Or pull him down and let go.') : ''
+  const hint = pull === 'armed' ? 'Let go to download.' : pull === 'pulling' ? 'Keep pulling.' : saved ? ON_ITS_WAY : loose ? 'Or pull him down and let go.' : ''
 
   return (
     <div data-loose={loose ? '' : undefined}>
@@ -60,8 +58,8 @@ export default function App() {
               Relax, he works for you. Filch takes the amounts from your Gmail receipts and your card statement, and keeps one honest total of the month.
             </p>
             <div className="mt-6 flex flex-wrap items-center gap-x-7 gap-y-3 md:mt-[clamp(1.1rem,3.5svh,2.25rem)]">
-              <a ref={main} {...(SOON ? {} : { href: DMG, download: 'Filch.dmg', onClick: () => { him.current?.tear(); setSaved(true) } })} className="button hem">
-                {SOON ? 'Coming soon' : <><svg aria-hidden viewBox="3 0 18 24" className="mr-[0.5em] inline-block h-[1.1em] align-[-0.12em]" fill="currentColor"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" /></svg>Download for Mac</>}
+              <a ref={main} href={DMG} download="Filch.dmg" onClick={() => { him.current?.tear(); setSaved(true) }} className="button hem">
+                Download for Mac
               </a>
               <p className="max-w-[19rem] text-base leading-snug"><span role="status" className="block min-h-[1lh]">{hint}</span>{!saved && <span className="block text-cream/75">Free, for macOS 14 or later.</span>}</p>
             </div>
@@ -159,8 +157,7 @@ function MenuBar({ gone }: { gone: boolean }) {
         <a className="opens relative ml-7 hidden md:inline-block" aria-label="GitHub" href={REPO} target="_blank">
           <span aria-hidden className="half">GitHub</span><span aria-hidden className="half">GitHub</span><span aria-hidden className="inside">open source</span>
         </a>
-        <span inert={!gone} className="offer ml-5 md:ml-7">{SOON ? <span className="take text-[0.95rem]">Coming soon</span>
-          : <a href={DMG} download="Filch.dmg" aria-label="Download Filch for Mac" className="take"><Letters word="Download" /><Letters word="Steal it" /></a>}</span>
+        <span inert={!gone} className="offer ml-5 md:ml-7"><a href={DMG} download="Filch.dmg" aria-label="Download Filch for Mac" className="take"><Letters word="Download" /><Letters word="Steal it" /></a></span>
       </nav>
     </header>
   )
