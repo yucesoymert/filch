@@ -63,7 +63,7 @@ export default function App() {
               <a ref={main} {...(SOON ? {} : { href: DMG, download: 'Filch.dmg', onClick: () => { him.current?.tear(); setSaved(true) } })} className="button hem">
                 {SOON ? 'Coming soon' : <><svg aria-hidden viewBox="3 0 18 24" className="mr-[0.5em] inline-block h-[1.1em] align-[-0.12em]" fill="currentColor"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" /></svg>Download for Mac</>}
               </a>
-              <p className="max-w-[19rem] text-base leading-snug"><span role="status" className="block">{hint}</span>{!saved && <span className="block text-cream/75">Free, for macOS 14 or later.</span>}</p>
+              <p className="max-w-[19rem] text-base leading-snug"><span role="status" className="block min-h-[1lh]">{hint}</span>{!saved && <span className="block text-cream/75">Free, for macOS 14 or later.</span>}</p>
             </div>
           </div>
           <img ref={still} src="/icon.svg#svgView(viewBox(263,199,662,842))" alt="" className="still aspect-[662/842] max-w-none h-[clamp(6rem,100svh-30.5rem,30svh)] justify-self-center max-md:order-first md:h-[min(44svh,30vw)]" />
@@ -83,7 +83,7 @@ export default function App() {
                 </div>
                 <div className="grid gap-8 md:grid-cols-[1fr_15em] md:items-center md:gap-[2em]">
                   <h2 className="loud text-[3.4em] md:text-[5.9em]">Your month, on one receipt.</h2>
-                  <div className="panel relative mx-auto w-64 rotate-2 md:w-full"><img src="/panel.webp" width="680" height="964" loading="lazy" alt="The Filch panel with a made-up month: December 2026, ₺4.957,96, and eleven payments under it" className="relative w-full" /></div>
+                  <div className="panel relative mx-auto w-64 rotate-2 md:w-full"><img src="/panel.webp" width="680" height="964" loading="lazy" decoding="async" alt="The Filch panel with a made-up month: December 2026, ₺4.957,96, and eleven payments under it" className="relative w-full" /></div>
                 </div>
                 <dl id="safe" className="mt-8 md:mt-[2.2em]">
                   <Line name="Receipts in your Gmail" value="Taken">Found by their subject, then opened and read on your Mac.</Line>

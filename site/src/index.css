@@ -1,10 +1,14 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/mona-sans/wdth.css';
 
+/* Until Mona Sans is here: Arial at its width and height, so that nothing jumps when it comes. The first is for the headlines. */
+@font-face { font-family: 'Mona Sans Wait'; font-stretch: 75%; font-weight: 200 900; src: local('Arial Bold'), local('Roboto Bold'), local('Liberation Sans Bold'); size-adjust: 73.5%; ascent-override: 148%; descent-override: 43.5%; line-gap-override: 0%; }
+@font-face { font-family: 'Mona Sans Wait'; font-weight: 200 900; src: local('Arial'), local('Roboto'), local('Liberation Sans'); size-adjust: 104.5%; ascent-override: 104.3%; descent-override: 30.6%; line-gap-override: 0%; }
+
 @theme {
   --color-blue: #1c00ca;
   --color-cream: #f7ead8;
-  --font-sans: 'Mona Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Mona Sans Variable', 'Mona Sans Wait', ui-sans-serif, system-ui, sans-serif;
 }
 
 html { background: var(--color-blue); color: var(--color-cream); -webkit-font-smoothing: antialiased; }
