@@ -32,12 +32,14 @@ enum DarkTheme: String, CaseIterable, Identifiable {
     }
 }
 
-/// Chart colors the user picks in the details window. Each was checked with the dataviz validator in both
-/// modes (lightness band, chroma, colorblind and normal-vision separation of ring neighbours, last touching first),
-/// so a mood never costs telling two categories apart. Other is the same quiet gray everywhere.
-/// The yellows alone sit above the lightness band: inside it, yellow is mustard.
+/// Chart colors the user picks in the details window, each a mood of its own: Vivid is the full wheel, Pastel the same
+/// wheel soft and light, Neon highlighter pens, Warm and Cool half a wheel each, Heist the logo's blue with stolen gold
+/// and a black mask, Ink black tones only (white on dark paper).
+/// Colors that touch on the ring stay apart, also for colorblind eyes (OKLab ΔE ≥ 15, and ≥ 8 simulated); a test checks
+/// the first. Pale ones are faint on light paper on purpose: the legend beside the ring names every slice.
+/// Other is the same quiet gray everywhere.
 enum ChartPalette: String, CaseIterable, Identifiable {
-    case vivid, pastel, ocean, bath, earth
+    case vivid, pastel, neon, warm, cool, heist, ink
     static let key = "chartPalette"
     var id: Self { self }
     var title: String { rawValue.capitalized }
@@ -47,15 +49,18 @@ enum ChartPalette: String, CaseIterable, Identifiable {
         let pairs: [(UInt32, UInt32)] = switch self {
         case .vivid: [(0x0A7AFF, 0x3D8EFF), (0xFF8A00, 0xEB7000), (0x00B2A9, 0x00B2A9), (0xA855F7, 0xB77CFA),
                       (0xFF2D6F, 0xFF4D85), (0xF5B800, 0xFFCC33), (0x159425, 0x1B8030)]
-        // Dark: same hues and lightness order, pushed up the dark band with ~1.2–1.4× chroma (muted read dull there).
-        case .pastel: [(0x666DB4, 0x5255B6), (0xB96C49, 0xB95117), (0x4BCACA, 0x05B3B4), (0xC17299, 0xBF558D),
-                       (0xE9C04F, 0xFFD97A), (0x70ADEA, 0x3F9AED), (0x4F7D3F, 0x247A29)]
-        case .ocean: [(0x5073B5, 0x4070CE), (0xEFBB3F, 0xFFD166), (0x1AA0B9, 0x0796AE), (0xB3A8F6, 0x9D89F5),
-                      (0x47BEAA, 0x06AF99), (0xBC685B, 0xC85243), (0xA1BD73, 0x78AE45)]
-        case .bath: [(0x9481CB, 0x8567CC), (0xD58366, 0xD2643B), (0x41BEB1, 0x00AC9F), (0xA5612E, 0x974C00),
-                     (0xEDBF4F, 0xFFD166), (0x66924C, 0x488416), (0x057A9E, 0x30A5EA)]
-        case .earth: [(0x915B00, 0x996000), (0xE28B6C, 0xE07148), (0x86323E, 0xA22F44), (0x6E8935, 0x6A8B00),
-                      (0x59CFB3, 0x08B798), (0x6095D7, 0x428AE1), (0x73599D, 0x8D56AC)]
+        case .pastel: [(0xBCD4FE, 0x99B7EA), (0xF5B18E, 0xF8BB97), (0x76C4DB, 0xC0EFFF), (0xE28A9A, 0xE596AF),
+                       (0x96E4C1, 0x98E1BC), (0xC7A8E7, 0xE1C2FF), (0xEFD46B, 0xFFE48E)]
+        case .neon: [(0xDD1AA7, 0xFD59BB), (0xFAD31B, 0xFFE641), (0x0ED5E8, 0x19E6F3), (0x8A3DFC, 0x9B5BFF),
+                     (0xFD6F24, 0xFF7B2E), (0x3157FC, 0x4874FE), (0x9EEB00, 0xB4FF14)]
+        case .warm: [(0xDB4623, 0xED5942), (0x811F37, 0xAB3351), (0xFF8765, 0xFE9875), (0x875123, 0xAB7039),
+                     (0xF2B7A5, 0xFCCAB8), (0xE60C66, 0xF73381), (0xF5B130, 0xFFC14C)]
+        case .cool: [(0x1D4ED6, 0x5A80FE), (0x007A7F, 0x02979F), (0x7DC7F1, 0x8ED0F1), (0x172964, 0x4460BC),
+                     (0x409DE9, 0x4BADF6), (0x64D9BB, 0x7DEFD3), (0x9A88F8, 0xACA0FF)]
+        case .heist: [(0x1C00CA, 0x4A7DFF), (0xFBBF03, 0xFECC3D), (0x18142B, 0xFAF5F1), (0xDBCAA6, 0x836E43),
+                      (0x7BACFD, 0xA3C6FE), (0xB37B08, 0xBD7A06), (0x4D69EB, 0x2B5AD4)]
+        case .ink: [(0x131313, 0xFCFCFC), (0x5A5A5A, 0xA8A8A8), (0xC8C8C8, 0x6B6B6B), (0x3D3D3D, 0xC2C2C2),
+                    (0xB1B1B1, 0x7A7A7A), (0x797979, 0xDEDEDE), (0x282828, 0x5C5C5C)]
         }
         return pairs.map { Color.dynamic(light: $0.0, dark: $0.1) } + [.dynamic(light: 0x9A9A9A, dark: 0x8A8A8A)]
     }
@@ -65,10 +70,12 @@ enum ChartPalette: String, CaseIterable, Identifiable {
     var own: [Color] {
         let pairs: [(UInt32, UInt32)] = switch self {
         case .vivid: [(0x384302, 0x8FDE34), (0x921A4F, 0xF2AEC2), (0x5D07A4, 0x8855A6), (0x9F6252, 0xAF4A47)]
-        case .pastel: [(0x64223B, 0xF2AEC2), (0x335211, 0xB9D169), (0x19497A, 0x93CCF5), (0x814E40, 0xEE8F5D)]
-        case .ocean: [(0x64233B, 0xFEA9B3), (0x19497A, 0x86CDFF), (0x775803, 0xFF9F5A), (0x144A17, 0x3A813B)]
-        case .bath: [(0x55285A, 0xF1A9DF), (0x335211, 0x8DDA8C), (0x66508C, 0xA79CF9), (0x642900, 0xF8B37B)]
-        case .earth: [(0x0C4160, 0x9EC8F8), (0x59320C, 0xF1B596), (0x206B5F, 0x45E0C7), (0x613266, 0xC791E7)]
+        case .pastel: [(0x73D5D7, 0x81C6C3), (0xEDBF92, 0xF7D6B5), (0xEB97D7, 0xEBA2DA), (0xBEDA89, 0xC7E296)]
+        case .neon: [(0x00A3FB, 0x2EAEFA), (0xFEA4C6, 0xFEABCC), (0xD803E1, 0xE733F5), (0x1FD58A, 0x02EFA4)]
+        case .warm: [(0xB5546D, 0xF096A9), (0x492314, 0x885237), (0xB56C02, 0xDA8F2F), (0xEEC455, 0xFFE49F)]
+        case .cool: [(0xA7D2E5, 0xD1ECF7), (0x5A34B4, 0x7D5BD5), (0x058A72, 0x35C2A6), (0x5169B5, 0x83A2F9)]
+        case .heist: [(0x705E32, 0xE1B662), (0xEDC867, 0xFFEDBE), (0x383E75, 0x5863B0), (0xE0BD7A, 0xD5CCB9)]
+        case .ink: [(0x696969, 0xBCBCBC), (0x0A0A0A, 0x5B5B5B), (0xCBCBCB, 0xD1D1D1), (0x464646, 0x5C5C5C)]
         }
         return pairs.map { Color.dynamic(light: $0.0, dark: $0.1) }
     }

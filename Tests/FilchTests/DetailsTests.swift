@@ -1,5 +1,7 @@
+import AppKit
 import FilchCore
 import Foundation
+import SwiftUI
 import Testing
 @testable import Filch
 
@@ -31,7 +33,34 @@ import Testing
     let tr = Locale(identifier: "tr_TR")
     #expect([shortLira(640.4, locale: tr), shortLira(1031.5, locale: tr), shortLira(12648.3, locale: tr)]
             == ["₺640", "₺1k", "₺12,6k"])
-    #expect(ChartPalette.allCases.allSatisfy { $0.colors.count == CategoryRules.builtIn.count }) // a color per category
+}
+
+/// A color per category, and no two that touch on the ring look alike: OKLab ΔE of 15 or more, in light and dark.
+@Test func paletteNeighborsStayApart() {
+    func lab(_ c: Color, _ look: NSAppearance.Name) -> [Double] {
+        var rgb = [0.0, 0, 0]
+        NSAppearance(named: look)!.performAsCurrentDrawingAppearance {
+            let n = NSColor(c).usingColorSpace(.sRGB)!
+            rgb = [n.redComponent, n.greenComponent, n.blueComponent].map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+        }
+        let l = cbrt(0.4122214708 * rgb[0] + 0.5363325363 * rgb[1] + 0.0514459929 * rgb[2])
+        let m = cbrt(0.2119034982 * rgb[0] + 0.6806995451 * rgb[1] + 0.1073969566 * rgb[2])
+        let s = cbrt(0.0883024619 * rgb[0] + 0.2817188376 * rgb[1] + 0.6299787005 * rgb[2])
+        return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s]
+    }
+    for p in ChartPalette.allCases {
+        #expect(p.colors.count == CategoryRules.builtIn.count)
+        let builtIn = p.colors.dropLast(), other = p.colors.last!
+        for look in [NSAppearance.Name.aqua, .darkAqua] {
+            for own in 0...p.own.count { // the ring with none of the user's own categories, one, two…
+                let ring = (builtIn + p.own.prefix(own) + [other]).map { lab($0, look) }
+                for (a, b) in zip(ring, ring.dropFirst() + ring.prefix(1)) {
+                    #expect(100 * sqrt(zip(a, b).map { ($0 - $1) * ($0 - $1) }.reduce(0, +)) >= 15, "\(p) \(look.rawValue) \(own)")
+                }
+            }
+        }
+    }
 }
 
 @MainActor @Test func storeFilterFindsStoresOnSharedReceipts() {
